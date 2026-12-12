@@ -1,64 +1,124 @@
-"""GrabKeep – lokaler Video-/Audio-Downloader mit Weboberfläche.
+"""GrabKeep – Video-/Audio-Downloader mit Weboberfläche.
 
-Läuft nur auf dem eigenen Rechner (127.0.0.1) und nutzt yt-dlp als Motor.
-Start: start.bat (Windows) oder `python app.py`.
+Läuft auf dem eigenen Rechner (als GrabKeep.exe oder `python app.py`) und nutzt
+yt-dlp als Motor. Andere Geräte im Netzwerk (z. B. ein iPhone) können die
+Oberfläche nach Passwort-Anmeldung mitbenutzen.
 """
 
+import hashlib
+import importlib.abc
+import importlib.machinery
+import io
 import json
 import os
 import queue
 import re
+import secrets
 import shutil
 import socket
+import ssl
 import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import uuid
 import webbrowser
+import zipfile
 from pathlib import Path
 
-APP_DIR = Path(__file__).resolve().parent
-DATA_DIR = APP_DIR / "data"
-DATA_DIR.mkdir(exist_ok=True)
+APP_VERSION = "1.1.0"
+FROZEN = getattr(sys, "frozen", False)
+APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
+if FROZEN:
+    DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "GrabKeep"
+else:
+    DATA_DIR = APP_DIR / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+TOOLS_DIR = DATA_DIR / "tools"
+PYLIB_DIR = DATA_DIR / "pylib"
 
-# Unter pythonw.exe gibt es keine Konsole – Ausgaben in eine Logdatei umleiten.
+# Ohne Konsole (pythonw / exe) gibt es keine Ausgabe – in eine Logdatei umleiten.
 if sys.stdout is None or sys.stderr is None:
     _log = open(DATA_DIR / "grabkeep.log", "w", encoding="utf-8", buffering=1)
     sys.stdout = sys.stderr = _log
 
-import yt_dlp  # noqa: E402
-from flask import Flask, abort, jsonify, request, send_from_directory  # noqa: E402
+
+def load_json(path, default):
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save_json(path, data):
+    tmp = Path(path).with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ---------------------------------------------------------------- yt-dlp laden
+# Die exe enthält ein yt-dlp. Weil das schnell veraltet, lädt GrabKeep neuere
+# Versionen nach DATA_DIR/pylib und zieht diese beim nächsten Start vor.
+
+class _YtdlpOverride(importlib.abc.MetaPathFinder):
+    def __init__(self, folder):
+        self.folder = folder
+
+    def find_spec(self, name, path=None, target=None):
+        if name.split(".")[0] in ("yt_dlp", "yt_dlp_ejs"):
+            return importlib.machinery.PathFinder.find_spec(name, path if path is not None else [self.folder], target)
+        return None
+
+
+def _import_ytdlp():
+    pointer = load_json(PYLIB_DIR / "current.json", {})
+    folder = PYLIB_DIR / str(pointer.get("dir") or "-")
+    if FROZEN and (folder / "yt_dlp" / "__init__.py").exists():
+        finder = _YtdlpOverride(str(folder))
+        sys.meta_path.insert(0, finder)
+        try:
+            import yt_dlp
+            import yt_dlp.utils  # noqa: F401
+            return yt_dlp
+        except Exception as exc:  # nachgeladene Version passt nicht zur exe
+            print("yt-dlp-Update unbrauchbar, nutze eingebaute Version:", exc)
+            sys.meta_path.remove(finder)
+            for mod in [m for m in sys.modules if m.split(".")[0] in ("yt_dlp", "yt_dlp_ejs")]:
+                del sys.modules[mod]
+    import yt_dlp
+    return yt_dlp
+
+
+yt_dlp = _import_ytdlp()
+from flask import Flask, abort, g, jsonify, make_response, request, send_file, send_from_directory  # noqa: E402
+from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
+from werkzeug.serving import make_server  # noqa: E402
 from yt_dlp.utils import DownloadCancelled  # noqa: E402
 
-HOST = "127.0.0.1"
 PORT = 8765
-ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+LOCAL_URL = f"http://127.0.0.1:{PORT}/"
 CONFIG_FILE = DATA_DIR / "config.json"
 JOBS_FILE = DATA_DIR / "jobs.json"
 MAX_HISTORY = 200
 WORKERS = 2
+COOKIE = "grabkeep"
 
+H264 = ["vcodec:h264", "acodec:aac"]
 PRESETS = {
     "best": {
         "label": "Beste Qualität",
         "opts": {"format": "bv*+ba/b", "merge_output_format": "mp4"},
     },
     "1080": {
-        "label": "1080p (kompatibel)",
-        "opts": {
-            "format": "bv*+ba/b",
-            "format_sort": ["res:1080", "vcodec:h264", "acodec:aac"],
-            "merge_output_format": "mp4",
-        },
+        "label": "1080p (iPhone-tauglich)",
+        "opts": {"format": "bv*+ba/b", "format_sort": ["res:1080"] + H264, "merge_output_format": "mp4"},
     },
     "720": {
         "label": "720p (klein)",
-        "opts": {
-            "format": "bv*+ba/b",
-            "format_sort": ["res:720", "vcodec:h264", "acodec:aac"],
-            "merge_output_format": "mp4",
-        },
+        "opts": {"format": "bv*+ba/b", "format_sort": ["res:720"] + H264, "merge_output_format": "mp4"},
     },
     "mp3": {
         "label": "Nur Audio (MP3)",
@@ -73,68 +133,154 @@ PRESETS = {
 }
 
 
-# ---------------------------------------------------------------- Hilfen
-
-def find_ffmpeg():
-    path = shutil.which("ffmpeg")
-    if path:
-        return path
-    try:
-        import imageio_ffmpeg
-        return imageio_ffmpeg.get_ffmpeg_exe()
-    except Exception:
-        return None
-
-
-FFMPEG = find_ffmpeg()
-
-
-def find_js_runtimes():
-    """YouTube braucht eine JavaScript-Laufzeit. deno kommt per pip mit,
-    liegt dann aber im venv und nicht im PATH – deshalb hier gezielt suchen."""
-    runtimes = {}
-    for name, exe in (("deno", "deno"), ("node", "node"), ("bun", "bun")):
-        local = Path(sys.executable).parent / (exe + (".exe" if sys.platform == "win32" else ""))
-        path = str(local) if local.exists() else shutil.which(exe)
-        if path:
-            runtimes[name] = {"path": path}
-    return runtimes
-
-
-JS_RUNTIMES = find_js_runtimes()
-
-
-def load_json(path, default):
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception:
-        return default
-
-
-def save_json(path, data):
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
-
-
 def default_folder():
     return str(Path.home() / "Downloads" / "GrabKeep")
 
 
 config = load_json(CONFIG_FILE, {})
 config.setdefault("folder", default_folder())
+config.setdefault("lan", False)
+config.setdefault("pw", None)
+config.setdefault("tokens", [])
+
+
+def save_config():
+    save_json(CONFIG_FILE, config)
+
+
+# ---------------------------------------------------------------- Einrichtung
+# ffmpeg, eine JavaScript-Laufzeit (für YouTube) und yt-dlp-Updates.
+
+setup = {"text": "", "update": None}
+tools_ready = threading.Event()
+FFMPEG = None
+JS_RUNTIMES = {}
+EXE = ".exe" if sys.platform == "win32" else ""
+
+
+def _ssl_context():
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except Exception:
+        return ssl.create_default_context()
+
+
+def fetch(url, label=None, sha256=None):
+    req = urllib.request.Request(url, headers={"User-Agent": "GrabKeep"})
+    buf = io.BytesIO()
+    with urllib.request.urlopen(req, timeout=30, context=_ssl_context()) as res:
+        total = int(res.headers.get("Content-Length") or 0)
+        while chunk := res.read(1 << 18):
+            buf.write(chunk)
+            if label:
+                pct = f" {buf.tell() * 100 // total} %" if total else ""
+                setup["text"] = f"{label} wird geladen …{pct}"
+    data = buf.getvalue()
+    if sha256 and hashlib.sha256(data).hexdigest() != sha256:
+        raise ValueError("Prüfsumme stimmt nicht: " + url)
+    return data
+
+
+def pypi_wheel(package, version=None, platform=None):
+    """Liefert (Version, Metadaten, Wheel-Inhalt) eines Pakets von PyPI, mit Prüfsumme."""
+    part = f"{package}/{version}" if version else package
+    meta = json.loads(fetch(f"https://pypi.org/pypi/{part}/json"))
+    wheels = [u for u in meta["urls"] if u["packagetype"] == "bdist_wheel"
+              and (platform is None or platform in u["filename"])]
+    if not wheels:
+        raise ValueError("Kein passendes Paket: " + package)
+    return meta["info"], wheels[0]
+
+
+def version_tuple(text):
+    return tuple(int(n) for n in re.findall(r"\d+", str(text)))
+
+
+def find_tool(name):
+    for folder in (TOOLS_DIR, Path(sys.executable).parent):
+        if (folder / (name + EXE)).exists():
+            return str(folder / (name + EXE))
+    return shutil.which(name)
+
+
+def ensure_tools():
+    global FFMPEG, JS_RUNTIMES
+    try:
+        FFMPEG = find_tool("ffmpeg")
+        if not FFMPEG and not FROZEN:
+            try:
+                import imageio_ffmpeg
+                FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+            except Exception:
+                pass
+        if not FFMPEG and sys.platform == "win32":
+            TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+            _, wheel = pypi_wheel("imageio-ffmpeg", platform="win_amd64")
+            data = fetch(wheel["url"], "ffmpeg", wheel["digests"]["sha256"])
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                member = next(n for n in z.namelist() if "/binaries/ffmpeg" in n and n.endswith(".exe"))
+                (TOOLS_DIR / "ffmpeg.tmp").write_bytes(z.read(member))
+            os.replace(TOOLS_DIR / "ffmpeg.tmp", TOOLS_DIR / "ffmpeg.exe")
+            FFMPEG = str(TOOLS_DIR / "ffmpeg.exe")
+
+        runtimes = {name: {"path": path} for name in ("deno", "node", "bun") if (path := find_tool(name))}
+        if not runtimes and sys.platform == "win32":
+            TOOLS_DIR.mkdir(parents=True, exist_ok=True)
+            data = fetch("https://github.com/denoland/deno/releases/latest/download/"
+                         "deno-x86_64-pc-windows-msvc.zip", "JavaScript-Laufzeit")
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                (TOOLS_DIR / "deno.tmp").write_bytes(z.read("deno.exe"))
+            os.replace(TOOLS_DIR / "deno.tmp", TOOLS_DIR / "deno.exe")
+            runtimes = {"deno": {"path": str(TOOLS_DIR / "deno.exe")}}
+        JS_RUNTIMES = runtimes
+    except Exception as exc:
+        print("Einrichtung fehlgeschlagen:", exc)
+    finally:
+        setup["text"] = ""
+        tools_ready.set()
+    if FROZEN:
+        try:
+            update_ytdlp()
+        except Exception as exc:
+            print("yt-dlp-Update fehlgeschlagen:", exc)
+
+
+def update_ytdlp():
+    info, wheel = pypi_wheel("yt-dlp")
+    latest = info["version"]
+    if version_tuple(latest) <= version_tuple(yt_dlp.version.__version__):
+        return
+    target = PYLIB_DIR / f"yt-dlp-{latest}"
+    tmp = PYLIB_DIR / "incoming"
+    shutil.rmtree(tmp, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    zipfile.ZipFile(io.BytesIO(fetch(wheel["url"], sha256=wheel["digests"]["sha256"]))).extractall(tmp)
+    ejs = re.search(r"yt-dlp-ejs\s*==\s*([\w.]+)", " ".join(info.get("requires_dist") or []))
+    if ejs:
+        _, ejs_wheel = pypi_wheel("yt-dlp-ejs", ejs.group(1))
+        zipfile.ZipFile(io.BytesIO(fetch(ejs_wheel["url"], sha256=ejs_wheel["digests"]["sha256"]))).extractall(tmp)
+    shutil.rmtree(target, ignore_errors=True)
+    os.replace(tmp, target)
+    save_json(PYLIB_DIR / "current.json", {"dir": target.name, "version": latest})
+    for old in PYLIB_DIR.iterdir():
+        if old.is_dir() and old != target:
+            shutil.rmtree(old, ignore_errors=True)
+    setup["update"] = latest
+
 
 ERROR_HINTS = [
     (r"drm", "Dieser Inhalt ist kopiergeschützt (DRM) und kann nicht geladen werden."),
     (r"unsupported url", "Diese Seite wird nicht unterstützt."),
     (r"is not a valid url|no video (formats )?found|unable to extract", "Unter diesem Link wurde kein Video gefunden."),
     (r"private", "Das Video ist privat."),
-    (r"sign in|log ?in|login required|cookies|authenticat|members-only|age.?restrict|confirm your age", "Dafür ist eine Anmeldung nötig (z. B. privat, altersbeschränkt oder nur für Mitglieder)."),
+    (r"sign in|log ?in|login required|cookies|authenticat|members-only|age.?restrict|confirm your age",
+     "Dafür ist eine Anmeldung nötig (z. B. privat, altersbeschränkt oder nur für Mitglieder)."),
     (r"not available in your country|geo.?restrict|blocked in your", "Das Video ist in deinem Land gesperrt."),
     (r"429|too many requests|rate.?limit", "Zu viele Anfragen – die Seite bremst gerade. Später noch einmal versuchen."),
     (r"removed|deleted|unavailable|does not exist|404", "Das Video ist nicht (mehr) verfügbar."),
     (r"getaddrinfo|timed out|connection|network|unreachable", "Keine Verbindung zur Seite. Internet prüfen und noch einmal versuchen."),
-    (r"ffmpeg", "ffmpeg fehlt oder ist fehlgeschlagen – bitte start.bat erneut ausführen."),
+    (r"ffmpeg", "ffmpeg fehlt oder ist fehlgeschlagen – GrabKeep bitte neu starten."),
     (r"no space left|errno 28", "Der Datenträger ist voll."),
 ]
 
@@ -159,12 +305,15 @@ ACTIVE = ("queued", "running", "confirm")
 
 
 def public(job):
-    return {k: v for k, v in job.items() if not k.startswith("_")}
+    out = {k: v for k, v in job.items() if not k.startswith("_")}
+    out["names"] = [os.path.basename(f) for f in job.get("files") or []]
+    return out
 
 
 def persist():
     with lock:
-        done = [public(jobs[i]) for i in order if jobs[i]["status"] not in ACTIVE]
+        done = [{k: v for k, v in jobs[i].items() if not k.startswith("_")}
+                for i in order if jobs[i]["status"] not in ACTIVE]
     save_json(JOBS_FILE, done[:MAX_HISTORY])
 
 
@@ -237,7 +386,7 @@ def run_job(job):
     log = JobLogger()
 
     def check_cancel():
-        if job["_cancel"]:
+        if job.get("_cancel"):
             raise DownloadCancelled()
 
     def on_progress(d):
@@ -279,13 +428,17 @@ def run_job(job):
         "concurrent_fragment_downloads": 4,
         "overwrites": False,
     }
-    if FFMPEG:
-        opts["ffmpeg_location"] = FFMPEG
-    if JS_RUNTIMES:
-        opts["js_runtimes"] = JS_RUNTIMES
     opts.update(PRESETS[job["preset"]]["opts"])
 
     try:
+        if not tools_ready.is_set():
+            job["detail"] = "Einrichtung läuft noch …"
+            while not tools_ready.wait(0.5):
+                check_cancel()
+        if FFMPEG:
+            opts["ffmpeg_location"] = FFMPEG
+        if JS_RUNTIMES:
+            opts["js_runtimes"] = JS_RUNTIMES
         os.makedirs(config["folder"], exist_ok=True)
         job["detail"] = "Link wird geprüft …"
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -318,7 +471,7 @@ def run_job(job):
     except DownloadCancelled:
         job["status"] = "canceled"
     except Exception as exc:  # yt-dlp meldet fast alles als DownloadError
-        if job["_cancel"]:
+        if job.get("_cancel"):
             job["status"] = "canceled"
         else:
             job["status"] = "error"
@@ -335,7 +488,7 @@ def worker():
         job = jobs.get(job_id)
         if not job or job["status"] != "queued":
             continue
-        if job["_cancel"]:
+        if job.get("_cancel"):
             job["status"] = "canceled"
         else:
             job["status"] = "running"
@@ -343,41 +496,179 @@ def worker():
         persist()
 
 
-# ---------------------------------------------------------------- Web
+# ---------------------------------------------------------------- Zugriff
 
 app = Flask(__name__, static_folder=None)
+PUBLIC_PATHS = {"/", "/manifest.json", "/icon-180.png", "/icon-512.png", "/api/login"}
+login_fails = {}   # ip -> [anzahl, gesperrt_bis]
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def is_local():
+    # Nur Aufrufe vom eigenen Rechner unter der localhost-Adresse gelten als
+    # vertraut. Die Host-Prüfung wehrt fremde Webseiten ab, die per
+    # DNS-Rebinding an den lokalen Server heranwollen.
+    return request.remote_addr in ("127.0.0.1", "::1") and request.host in LOCAL_HOSTS
 
 
 @app.before_request
 def guard():
-    # Nur der eigene Rechner darf zugreifen; schützt auch vor fremden Webseiten,
-    # die heimlich Anfragen an localhost schicken (DNS-Rebinding / CSRF).
-    if request.host not in ALLOWED_HOSTS:
-        abort(403)
+    g.local = is_local()
     if request.method == "POST":
         origin = request.headers.get("Origin")
-        if origin and origin.split("://", 1)[-1] not in ALLOWED_HOSTS:
+        if origin and origin.split("://", 1)[-1] != request.host:
             abort(403)
         if not request.is_json:
             abort(415)
+    if g.local:
+        return None
+    if not (config["lan"] and config["pw"]):
+        abort(403)
+    if request.path in PUBLIC_PATHS:
+        return None
+    token = request.cookies.get(COOKIE)
+    if not token or token_hash(token) not in config["tokens"]:
+        return jsonify(error="Bitte anmelden.", login=True), 401
+    return None
+
+
+def local_only():
+    if not g.local:
+        abort(403)
+
+
+@app.post("/api/login")
+def login():
+    ip = request.remote_addr
+    fails = login_fails.setdefault(ip, [0, 0])
+    if time.time() < fails[1]:
+        return jsonify(error="Zu viele Fehlversuche. Bitte ein paar Minuten warten."), 429
+    password = str((request.get_json(silent=True) or {}).get("password") or "")
+    if not config["pw"] or not check_password_hash(config["pw"], password):
+        fails[0] += 1
+        if fails[0] >= 5:
+            login_fails[ip] = [0, time.time() + 300]
+        return jsonify(error="Falsches Passwort."), 401
+    login_fails.pop(ip, None)
+    token = secrets.token_urlsafe(32)
+    config["tokens"] = (config["tokens"] + [token_hash(token)])[-20:]
+    save_config()
+    res = make_response(jsonify(ok=True))
+    res.set_cookie(COOKIE, token, max_age=365 * 86400, httponly=True, samesite="Lax")
+    return res
+
+
+def lan_addresses():
+    found = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.168.255.255", 1))   # sendet nichts, ermittelt nur die Route
+            found.append(s.getsockname()[0])
+    except OSError:
+        pass
+    try:
+        found += socket.gethostbyname_ex(socket.gethostname())[2]
+    except OSError:
+        pass
+    private = [ip for ip in dict.fromkeys(found)
+               if re.match(r"^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)", ip)]
+    private.sort(key=lambda ip: not ip.startswith("192.168."))
+    return [f"http://{ip}:{PORT}" for ip in private]
+
+
+@app.post("/api/access")
+def set_access():
+    local_only()
+    data = request.get_json(silent=True) or {}
+    password = str(data.get("password") or "")
+    if password:
+        if len(password) < 6:
+            return jsonify(error="Das Passwort braucht mindestens 6 Zeichen."), 400
+        config["pw"] = generate_password_hash(password)
+        config["tokens"] = []   # alle Geräte müssen sich neu anmelden
+    enabled = bool(data.get("enabled"))
+    if enabled and not config["pw"]:
+        return jsonify(error="Bitte zuerst ein Passwort festlegen."), 400
+    changed = enabled != config["lan"]
+    config["lan"] = enabled
+    save_config()
+    if changed:
+        threading.Timer(0.4, restart_server).start()
+    return jsonify(ok=True)
+
+
+# ---------------------------------------------------------------- Seiten & API
+
+def make_icon(size):
+    from PIL import Image, ImageDraw
+    img = Image.new("RGB", (size, size), "#2f6fed")
+    d = ImageDraw.Draw(img)
+    u = size / 32
+    w = max(1, round(2.8 * u))
+    d.line([(16 * u, 7 * u), (16 * u, 19 * u)], fill="white", width=w)
+    d.line([(10.5 * u, 13.5 * u), (16 * u, 19 * u), (21.5 * u, 13.5 * u)], fill="white", width=w, joint="curve")
+    d.line([(9 * u, 24 * u), (23 * u, 24 * u)], fill="white", width=w)
+    return img
+
+
+_icons = {}
+
+
+@app.get("/icon-<int:size>.png")
+def icon(size):
+    if size not in (180, 512):
+        abort(404)
+    if size not in _icons:
+        buf = io.BytesIO()
+        make_icon(size).save(buf, "PNG")
+        _icons[size] = buf.getvalue()
+    res = make_response(_icons[size])
+    res.headers["Content-Type"] = "image/png"
+    res.headers["Cache-Control"] = "max-age=86400"
+    return res
+
+
+@app.get("/manifest.json")
+def manifest():
+    return jsonify(
+        name="GrabKeep", short_name="GrabKeep", start_url="/", display="standalone",
+        background_color="#14161a", theme_color="#14161a",
+        icons=[{"src": "/icon-180.png", "sizes": "180x180", "type": "image/png"},
+               {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}],
+    )
 
 
 @app.get("/")
 def index():
-    return send_from_directory(APP_DIR / "static", "index.html")
+    res = send_from_directory(RES_DIR / "static", "index.html")
+    res.headers["Cache-Control"] = "no-cache"
+    return res
 
 
 @app.get("/api/state")
 def state():
     with lock:
         items = [public(jobs[i]) for i in order]
-    return jsonify(
+    out = dict(
         jobs=items,
-        folder=config["folder"],
+        local=g.local,
         presets=[{"id": k, "label": v["label"]} for k, v in PRESETS.items()],
-        version=yt_dlp.version.__version__,
-        ffmpeg=bool(FFMPEG),
+        version=APP_VERSION,
+        ytdlp=yt_dlp.version.__version__,
+        ytdlp_update=setup["update"],
+        setup=setup["text"],
+        ffmpeg=bool(FFMPEG) or not tools_ready.is_set(),
     )
+    if g.local:
+        out.update(folder=config["folder"], lan=config["lan"], has_pw=bool(config["pw"]),
+                   addresses=lan_addresses())
+    else:
+        for job in out["jobs"]:
+            job.pop("files", None)   # Pfade des PCs gehen andere Geräte nichts an
+    return jsonify(out)
 
 
 @app.post("/api/download")
@@ -405,6 +696,13 @@ def get_job(job_id):
     return job
 
 
+def forget(job_id):
+    with lock:
+        jobs.pop(job_id, None)
+        if job_id in order:
+            order.remove(job_id)
+
+
 @app.post("/api/jobs/<job_id>/<action>")
 def job_action(job_id, action):
     job = get_job(job_id)
@@ -423,14 +721,19 @@ def job_action(job_id, action):
         if job["status"] in ("error", "canceled"):
             job.update(status="queued", error=None, percent=0, failed=0, files=[], _cancel=False)
             work.put(job["id"])
-    elif action == "remove":
+    elif action in ("remove", "delete"):
         if job["status"] in ("queued", "running"):
             return jsonify(error="Läuft noch – erst abbrechen."), 400
-        with lock:
-            jobs.pop(job_id, None)
-            if job_id in order:
-                order.remove(job_id)
+        if action == "delete":
+            # Löscht nur Dateien, die dieser Auftrag selbst heruntergeladen hat.
+            for path in job.get("files") or []:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        forget(job_id)
     elif action in ("open", "folder"):
+        local_only()
         return open_job(job, action)
     else:
         abort(404)
@@ -438,8 +741,16 @@ def job_action(job_id, action):
     return jsonify(ok=True)
 
 
+@app.get("/api/jobs/<job_id>/file/<int:n>")
+def job_file(job_id, n):
+    files = get_job(job_id).get("files") or []
+    if n >= len(files) or not os.path.isfile(files[n]):
+        return jsonify(error="Die Datei gibt es nicht mehr (verschoben oder gelöscht)."), 404
+    return send_file(files[n], conditional=True, as_attachment=bool(request.args.get("dl")),
+                     download_name=os.path.basename(files[n]))
+
+
 def open_job(job, action):
-    # Öffnet nur Pfade, die GrabKeep selbst heruntergeladen hat.
     existing = [f for f in job.get("files") or [] if os.path.exists(f)]
     if not existing:
         return jsonify(error="Die Datei gibt es nicht mehr (verschoben oder gelöscht)."), 404
@@ -448,7 +759,7 @@ def open_job(job, action):
         action, target = "dir", os.path.dirname(target)
     try:
         if sys.platform == "win32":
-            if action == "open" or action == "dir":
+            if action in ("open", "dir"):
                 os.startfile(target)
             else:
                 subprocess.Popen(["explorer", "/select,", os.path.normpath(target)])
@@ -472,47 +783,44 @@ def clear():
 
 @app.post("/api/folder")
 def set_folder():
-    data = request.get_json(silent=True) or {}
-    if data.get("pick"):
-        folder = pick_folder()
-        if not folder:
-            return jsonify(folder=config["folder"], changed=False)
-    else:
-        folder = str(data.get("folder") or "").strip()
-    if not folder or not os.path.isabs(folder):
-        return jsonify(error="Bitte einen vollständigen Ordnerpfad angeben."), 400
+    local_only()
+    folder = pick_folder()
+    if not folder:
+        return jsonify(folder=config["folder"], changed=False)
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError:
         return jsonify(error="Der Ordner kann nicht angelegt werden."), 400
     config["folder"] = os.path.normpath(folder)
-    save_json(CONFIG_FILE, config)
+    save_config()
     return jsonify(folder=config["folder"], changed=True)
 
 
-PICKER = (
-    "import sys, tkinter as tk\n"
-    "from tkinter import filedialog\n"
-    "r = tk.Tk(); r.withdraw(); r.attributes('-topmost', True)\n"
-    "p = filedialog.askdirectory(parent=r, initialdir=sys.argv[1], title='Zielordner wählen')\n"
-    "sys.stdout.buffer.write(p.encode('utf-8'))\n"
-)
-
-
 def pick_folder():
-    # Eigener Prozess, weil tkinter nicht in einem Server-Thread laufen sollte.
-    try:
-        out = subprocess.run(
-            [sys.executable, "-c", PICKER, config["folder"]],
-            capture_output=True, timeout=600,
-        ).stdout.decode("utf-8").strip()
-    except Exception:
-        return None
-    return out or None
+    result = []
+
+    def ask():
+        # Eigener Thread mit eigenem Tk – tkinter verträgt keine Server-Threads.
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            result.append(filedialog.askdirectory(parent=root, initialdir=config["folder"], title="Zielordner wählen"))
+            root.destroy()
+        except Exception as exc:
+            print("Ordnerauswahl fehlgeschlagen:", exc)
+
+    t = threading.Thread(target=ask)
+    t.start()
+    t.join(600)
+    return result[0] if result and result[0] else None
 
 
 @app.post("/api/open-folder")
 def open_folder():
+    local_only()
     os.makedirs(config["folder"], exist_ok=True)
     if sys.platform == "win32":
         os.startfile(config["folder"])
@@ -520,32 +828,101 @@ def open_folder():
 
 
 @app.post("/api/quit")
-def quit_app():
-    persist()
-    threading.Timer(0.3, lambda: os._exit(0)).start()
+def quit_api():
+    local_only()
+    threading.Timer(0.3, shutdown).start()
     return jsonify(ok=True)
 
 
 # ---------------------------------------------------------------- Start
 
+server = None
+tray = None
+
+
+def start_server():
+    global server
+    host = "0.0.0.0" if config["lan"] and config["pw"] else "127.0.0.1"
+    server = make_server(host, PORT, app, threaded=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    print(f"GrabKeep {APP_VERSION} lauscht auf {host}:{PORT} (yt-dlp {yt_dlp.version.__version__})")
+
+
+def restart_server():
+    server.shutdown()
+    server.server_close()
+    start_server()
+
+
+def shutdown():
+    persist()
+    if tray:
+        try:
+            tray.stop()
+        except Exception:
+            pass
+    os._exit(0)
+
+
 def already_running():
     with socket.socket() as s:
         s.settimeout(0.5)
-        return s.connect_ex((HOST, PORT)) == 0
+        return s.connect_ex(("127.0.0.1", PORT)) == 0
+
+
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def autostart_enabled():
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as key:
+            return bool(winreg.QueryValueEx(key, "GrabKeep")[0])
+    except OSError:
+        return False
+
+
+def toggle_autostart():
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as key:
+        if autostart_enabled():
+            winreg.DeleteValue(key, "GrabKeep")
+        else:
+            winreg.SetValueEx(key, "GrabKeep", 0, winreg.REG_SZ, f'"{sys.executable}" --tray')
+
+
+def run_tray():
+    """Symbol im Infobereich; blockiert bis zum Beenden. False, wenn nicht verfügbar."""
+    global tray
+    try:
+        import pystray
+    except Exception:
+        return False
+    items = [pystray.MenuItem("GrabKeep öffnen", lambda: webbrowser.open(LOCAL_URL), default=True)]
+    if FROZEN and sys.platform == "win32":
+        items.append(pystray.MenuItem("Mit Windows starten", lambda: toggle_autostart(),
+                                      checked=lambda item: autostart_enabled()))
+    items.append(pystray.MenuItem("Beenden", lambda: shutdown()))
+    tray = pystray.Icon("GrabKeep", make_icon(64), "GrabKeep", pystray.Menu(*items))
+    tray.run()
+    return True
 
 
 def main():
-    url = f"http://{HOST}:{PORT}/"
+    quiet = "--tray" in sys.argv or "--no-browser" in sys.argv
     if already_running():
-        webbrowser.open(url)
+        if not quiet:
+            webbrowser.open(LOCAL_URL)
         return
     restore()
     for _ in range(WORKERS):
         threading.Thread(target=worker, daemon=True).start()
-    if "--no-browser" not in sys.argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
-    print(f"GrabKeep läuft auf {url}  (yt-dlp {yt_dlp.version.__version__})")
-    app.run(host=HOST, port=PORT, threaded=True, use_reloader=False)
+    threading.Thread(target=ensure_tools, daemon=True).start()
+    start_server()
+    if not quiet:
+        threading.Timer(0.8, lambda: webbrowser.open(LOCAL_URL)).start()
+    if "--no-tray" in sys.argv or not run_tray():
+        threading.Event().wait()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,6 @@
 flask>=3.0
 yt-dlp[default]
+pystray
+pillow
 imageio-ffmpeg
 deno

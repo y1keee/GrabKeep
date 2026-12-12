@@ -1,34 +1,56 @@
 # GrabKeep
 
-Lokaler Video- und Audio-Downloader mit Weboberfläche. Link einfügen, Format wählen, herunterladen.
+Video- und Audio-Downloader für Windows mit Weboberfläche. Link einfügen, Format wählen, herunterladen – am PC oder vom iPhone aus.
 
-GrabKeep läuft auf dem eigenen Rechner und wird im Browser bedient. Als Motor dient [yt-dlp](https://github.com/yt-dlp/yt-dlp), das über 1.000 Seiten unterstützt (YouTube, TikTok, Instagram, X, Reddit, Twitch, SoundCloud und viele mehr).
+GrabKeep läuft als kleines Programm auf dem eigenen PC und wird im Browser bedient. Als Motor dient [yt-dlp](https://github.com/yt-dlp/yt-dlp), das über 1.000 Seiten unterstützt (YouTube, TikTok, Instagram, X, Reddit, Twitch, SoundCloud und viele mehr).
 
-## Start (Windows)
+## Installation
 
-1. [Python 3.10 oder neuer](https://www.python.org) installieren und dabei „Add python.exe to PATH" ankreuzen.
-2. Dieses Repository herunterladen (grüner Knopf „Code" → „Download ZIP") und entpacken.
-3. `start.bat` doppelklicken.
+1. Unter [Releases](../../releases/latest) die Datei `GrabKeep.exe` herunterladen.
+2. Doppelklick. Die Oberfläche öffnet sich im Browser, neben der Uhr erscheint das GrabKeep-Symbol.
 
-Beim ersten Start richtet sich GrabKeep selbst ein. Danach öffnet sich die Oberfläche unter `http://127.0.0.1:8765`. Bei jedem Start wird yt-dlp aktualisiert, weil ältere Versionen bei YouTube und TikTok nach einiger Zeit nicht mehr funktionieren.
+Python wird nicht gebraucht. Beim ersten Start lädt GrabKeep ffmpeg und (falls nötig) eine JavaScript-Laufzeit für YouTube nach; bei jedem Start prüft es auf ein neueres yt-dlp. Alles liegt in `%LOCALAPPDATA%\GrabKeep`.
 
-Auf anderen Systemen: `pip install -r requirements.txt`, dann `python app.py`.
+Über das Symbol neben der Uhr lässt sich GrabKeep öffnen, mit Windows starten und beenden.
 
 ## Funktionen
 
 - Ein Link oder viele Links auf einmal (einer pro Zeile)
-- Vier Formate: beste Qualität, 1080p (kompatibel), 720p (klein), nur Audio als MP3
-- Warteschlange mit Fortschritt, Geschwindigkeit und Restzeit; zwei Downloads laufen gleichzeitig
+- Vier Formate: beste Qualität, 1080p (iPhone-tauglich), 720p (klein), nur Audio als MP3
+- Warteschlange mit Fortschritt, Geschwindigkeit und Restzeit
 - Playlists und Kanäle: GrabKeep fragt nach, bevor es alles lädt
 - Fertige Dateien abspielen oder im Ordner anzeigen, Verlauf der letzten Downloads
 - Zielordner frei wählbar (Standard: `Downloads\GrabKeep`)
-- ffmpeg wird automatisch mitinstalliert
+
+## iPhone und andere Geräte
+
+Der PC lädt das Video, das iPhone holt es danach ab.
+
+1. Am PC in GrabKeep unten „iPhone und andere Geräte" aufklappen, Zugriff erlauben und ein Passwort festlegen. Fragt die Windows-Firewall nach, „Zugriff zulassen" für private Netzwerke wählen.
+2. Auf dem iPhone in Safari die angezeigte Adresse öffnen (z. B. `http://192.168.2.10:8765`) und das Passwort eingeben.
+3. Teilen-Symbol → „Zum Home-Bildschirm". GrabKeep erscheint als eigene App.
+
+Fertige Videos lassen sich über „Speichern" aufs iPhone laden. Das Format „1080p (iPhone-tauglich)" liefert H.264/AAC, das die Fotos-App annimmt.
+
+- **Über http im WLAN** landet die Datei in der Dateien-App; von dort geht es über Teilen → „Video sichern" in die Fotos.
+- **Über https** (z. B. mit [Tailscale](https://tailscale.com) und `tailscale serve 8765`) öffnet GrabKeep direkt das Teilen-Menü mit „Video sichern". Damit funktioniert der Zugriff auch von unterwegs.
+
+Der PC muss eingeschaltet sein. Ein aktives VPN auf dem PC kann den Zugriff aus dem WLAN blockieren, solange dort die Freigabe für das lokale Netzwerk ausgeschaltet ist.
+
+## Sicherheit
+
+- Ohne eingeschalteten Netzwerkzugriff ist GrabKeep nur vom eigenen PC aus erreichbar.
+- Andere Geräte brauchen das Passwort; nach fünf Fehlversuchen ist die Anmeldung für fünf Minuten gesperrt.
+- Den Port nicht im Router ins Internet freigeben. Für den Zugriff von unterwegs einen Tunnel wie Tailscale verwenden.
 
 ## Grenzen
 
 - Kopiergeschützte Dienste (Netflix, Disney+, Spotify, Prime Video) werden nicht unterstützt.
 - Private oder nur nach Anmeldung sichtbare Inhalte lassen sich nicht laden.
-- Das Programm ist nur vom eigenen Rechner aus erreichbar und nicht als öffentlicher Webdienst gedacht.
+
+## Aus dem Quellcode starten
+
+`start.bat` richtet eine Python-Umgebung ein und startet GrabKeep (Python 3.10 oder neuer nötig). `build.bat` baut `dist\GrabKeep.exe`.
 
 ## Hinweis
 
