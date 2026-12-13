@@ -88,6 +88,10 @@ details ol { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
 .addr { font-weight: 600; color: var(--text); user-select: all; }
 .pwrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .pwrow input { flex: 1; min-width: 180px; }
+select { font: inherit; background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 100%; }
+.hrow { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+.hrow a.title { display: block; color: var(--text); text-decoration: none; }
+.hrow a.title:hover { text-decoration: underline; }
 #login { max-width: 380px; margin: 12vh auto 0; }
 #login h1 { font-size: 22px; margin: 0 0 14px; }
 footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: center; }
@@ -107,6 +111,7 @@ footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: cen
   <h1>GrabKeep</h1>
   <form class="card" id="loginform">
     <input type="password" id="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password">
+    <input type="text" id="devname" placeholder="Name dieses Geräts (z. B. iPhone)" aria-label="Name dieses Geräts" maxlength="30" style="margin-top:10px">
     <div class="row"><span class="grow"></span><button class="primary">Anmelden</button></div>
     <div id="loginmsg" role="alert" style="color:var(--bad);font-size:14px;margin-top:10px"></div>
   </form>
@@ -117,6 +122,14 @@ footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: cen
     <h1>GrabKeep</h1>
     <button class="quiet local" id="quit" title="Programm im Hintergrund beenden">Beenden</button>
   </header>
+
+  <section class="card" id="namecard" style="margin-bottom:10px" hidden>
+    <p style="margin:0 0 10px;color:var(--muted);font-size:14px">Wie heißt dieses Gerät? Der Name trennt den Verlauf nach Geräten.</p>
+    <div class="pwrow">
+      <input type="text" id="devname2" placeholder="z. B. iPhone oder PC" aria-label="Name dieses Geräts" maxlength="30">
+      <button id="savename">Speichern</button>
+    </div>
+  </section>
 
   <section class="card">
     <textarea id="urls" placeholder="Link einfügen – mehrere Links jeweils in eine eigene Zeile" aria-label="Links" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
@@ -143,7 +156,21 @@ footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: cen
   </div>
   <div id="jobs"></div>
 
-  <details class="card local" id="access">
+  <details class="card" id="history">
+    <summary>Verlauf</summary>
+    <div class="inner">
+      <div class="pwrow" style="margin-bottom:10px">
+        <select id="histdev" aria-label="Gerät"></select>
+        <span class="grow"></span>
+        <button class="small quiet" id="histclear">Verlauf leeren</button>
+      </div>
+      <div id="histlist"></div>
+      <button class="small" id="histmore" style="margin-top:10px" hidden>Mehr anzeigen</button>
+      <p id="histnote" style="margin:12px 0 0"></p>
+    </div>
+  </details>
+
+  <details class="card local" id="access" style="margin-top:10px">
     <summary>iPhone und andere Geräte</summary>
     <div class="inner">
       <p>Erlaubt Geräten im selben WLAN, GrabKeep mit Passwort zu benutzen. Der PC lädt das Video, das Gerät speichert es danach bei sich.</p>
@@ -178,6 +205,7 @@ footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: cen
         <li>Aktion „In Fotoalbum sichern" hinzufügen. Fertig.</li>
       </ol>
       <p>Beim ersten Ausführen fragt das iPhone, ob der Kurzbefehl auf das Gerät im Netzwerk zugreifen und Fotos sichern darf – beides erlauben. Optional ein drittes Feld <b>preset</b> mit <b>720</b> oder <b>best</b>; ohne Angabe gilt 1080p.</p>
+      <p>Für den Verlauf ein Feld <b>device</b> mit dem Gerätenamen anlegen (z. B. <b>iPhone</b>, genau wie beim Anmelden); ohne Angabe steht dort „Kurzbefehl". Einen Link, den das Gerät schon geladen hat, lehnt der Kurzbefehl ab – zum erneuten Laden die Oberfläche hier benutzen.</p>
     </div>
   </details>
 
@@ -189,6 +217,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const prepared = new Map();   // job.id -> File, bereit zum Teilen
+let histItems = [], histMax = 0, histShown = 100, histFilter = null, histRev = -1, myDevice = '';
 let presetsBuilt = false, timer = null, offline = false, local = false, serverMode = false, accessTouched = false;
 
 async function api(path, body) {
@@ -202,6 +231,7 @@ async function api(path, body) {
 const say = (text, info) => { $('message').textContent = text || ''; $('message').className = info ? 'info' : ''; };
 
 function fmtSpeed(b) { return b ? (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB/s' : Math.round(b / 1024) + ' kB/s') : ''; }
+function fmtDate(t) { return t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'früher'; }
 function fmtEta(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s'; }
 
 function buildPresets(presets) {
@@ -268,6 +298,9 @@ function renderJob(job) {
     const parts = [job.detail, job.percent ? job.percent.toFixed(0) + ' %' : '', fmtSpeed(job.speed), job.eta != null ? 'noch ' + fmtEta(job.eta) : ''];
     body.append(el('div', 'meta', parts.filter(Boolean).join(' · ') || tags));
     actions.append(btn('Abbrechen', act(job, 'cancel')));
+  } else if (job.status === 'confirm' && job.dup) {
+    body.append(el('div', 'meta warn', `Schon am ${fmtDate(job.dup.time)} geladen (${job.dup.device}). Trotzdem laden?`));
+    actions.append(btn('Trotzdem laden', act(job, 'confirm')), btn('Verwerfen', act(job, 'remove'), 'quiet'));
   } else if (job.status === 'confirm') {
     const n = job.count ? job.count + ' Videos' : 'mehrere Videos';
     body.append(el('div', 'meta warn', `Dieser Link ist eine Playlist oder ein Kanal (${n}). Alles herunterladen?`));
@@ -306,6 +339,36 @@ function renderAccess(s) {
   $('addr').textContent = s.addresses.length ? s.addresses.join('  oder  ') : 'keine Netzwerkadresse gefunden';
 }
 
+async function loadHistory() {
+  try {
+    const h = await api('/api/history');
+    histItems = h.items; histMax = h.max; myDevice = h.device;
+    const devices = [...new Set([myDevice, ...histItems.map(e => e.device)])];
+    if (histFilter === null || (histFilter && !devices.includes(histFilter))) histFilter = myDevice;
+    const options = [['', 'Alle Geräte'], ...devices.map(d => [d, d === myDevice ? d + ' (dieses Gerät)' : d])];
+    $('histdev').replaceChildren(...options.map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
+    $('histdev').value = histFilter;
+    renderHistory();
+  } catch (e) { $('histnote').textContent = e.message; }
+}
+function renderHistory() {
+  const items = histItems.filter(e => !histFilter || e.device === histFilter);
+  const rows = items.slice(0, histShown).map(e => {
+    const row = el('div', 'hrow'), body = el('div', 'body');
+    const a = el('a', 'title', e.title || e.url);
+    a.href = e.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = e.url;
+    body.append(a, el('div', 'meta', [fmtDate(e.time), e.device, e.site, e.preset].filter(Boolean).join(' · ')));
+    const x = btn('✕', () => api('/api/history/delete', { id: e.id }).then(loadHistory).catch(err => say(err.message)), 'quiet');
+    x.setAttribute('aria-label', 'Aus dem Verlauf entfernen');
+    row.append(body, x);
+    return row;
+  });
+  $('histlist').replaceChildren(...(rows.length ? rows : [el('div', 'empty', 'Noch nichts im Verlauf.')]));
+  $('histmore').hidden = items.length <= histShown;
+  $('histclear').hidden = !items.length;
+  $('histnote').textContent = `Gemerkt werden nur Titel und Link, höchstens ${histMax} Einträge. Ältere fallen von selbst heraus.`;
+}
+
 async function refresh() {
   clearTimeout(timer);
   let delay = 3000;
@@ -316,6 +379,8 @@ async function refresh() {
     $('graburl').textContent = location.origin + '/api/grab'; $('grabkey').textContent = s.api_key;
     $('shortcut').hidden = local && !s.lan;
     $('login').hidden = true; $('app').hidden = false;
+    $('namecard').hidden = local || !!s.device;
+    if (s.history_rev !== histRev) { histRev = s.history_rev; if ($('history').open) loadHistory(); }
     document.querySelectorAll('.local').forEach(e => e.hidden = !local);
     if (!presetsBuilt) buildPresets(s.presets);
     if (local) { $('folder').textContent = s.folder; $('folder').title = s.folder; renderAccess(s); }
@@ -376,8 +441,17 @@ $('saveaccess').onclick = async () => {
 };
 $('loginform').onsubmit = async e => {
   e.preventDefault(); $('loginmsg').textContent = '';
-  try { await api('/api/login', { password: $('password').value }); $('password').value = ''; refresh(); }
+  try { await api('/api/login', { password: $('password').value, device: $('devname').value }); $('password').value = ''; refresh(); }
   catch (err) { $('loginmsg').textContent = err.message; }
+};
+$('devname').value = isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Handy' : 'PC';
+$('savename').onclick = () => api('/api/device', { name: $('devname2').value }).then(() => { histFilter = null; refresh(); }).catch(e => say(e.message));
+$('history').addEventListener('toggle', () => { if ($('history').open) loadHistory(); });
+$('histdev').onchange = () => { histFilter = $('histdev').value; histShown = 100; renderHistory(); };
+$('histmore').onclick = () => { histShown += 100; renderHistory(); };
+$('histclear').onclick = () => {
+  if (!confirm(histFilter ? `Verlauf von „${histFilter}" leeren?` : 'Verlauf aller Geräte leeren?')) return;
+  api('/api/history/delete', { all: true, device: histFilter || null }).then(loadHistory).catch(e => say(e.message));
 };
 refresh();
 </script>

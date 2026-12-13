@@ -22,13 +22,14 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.4.0"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -109,7 +110,9 @@ LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 LOCAL_URL = f"http://127.0.0.1:{PORT}/"
 CONFIG_FILE = DATA_DIR / "config.json"
 JOBS_FILE = DATA_DIR / "jobs.json"
+HISTORY_FILE = DATA_DIR / "history.json"
 MAX_HISTORY = 200
+MAX_LOG = 2000        # Einträge im Verlauf; ältere fallen heraus
 WORKERS = 2
 COOKIE = "grabkeep"
 
@@ -151,6 +154,7 @@ config.setdefault("folder", default_folder())
 config.setdefault("lan", False)
 config.setdefault("pw", None)
 config.setdefault("tokens", [])
+config.setdefault("devices", {})   # Token-Hash -> Gerätename
 if not config.get("api_key"):
     # Schlüssel für den iPhone-Kurzbefehl (/api/grab)
     config["api_key"] = secrets.token_urlsafe(18)
@@ -315,6 +319,7 @@ order = []         # ids, neueste zuerst
 lock = threading.RLock()
 work = queue.Queue()
 ACTIVE = ("queued", "running", "confirm")
+NO_NAME = "Unbenannt"
 
 
 def public(job):
@@ -337,7 +342,66 @@ def restore():
             order.append(item["id"])
 
 
-def new_job(url, preset, playlist):
+# Verlauf: merkt sich Titel und Link fertiger Downloads je Gerät, damit
+# nichts doppelt geladen wird. Die Videos selbst stehen hier nicht drin.
+history = [e for e in load_json(HISTORY_FILE, []) if isinstance(e, dict) and e.get("id")]
+hist = {"rev": 0}
+TRACKING = re.compile(r"^(utm_\w+|si|igsh|igshid|feature|fbclid|gclid|is_from_webapp|sender_device|share_id|_r|_t|pp)$", re.I)
+
+
+def url_key(url):
+    """Link ohne Tracking-Anhängsel, zum Wiedererkennen."""
+    try:
+        p = urllib.parse.urlsplit(str(url).strip())
+        host = re.sub(r"^(www|m|mobile)\.", "", (p.hostname or "").lower())
+        query = urllib.parse.urlencode([(k, v) for k, v in urllib.parse.parse_qsl(p.query, keep_blank_values=True)
+                                        if not TRACKING.match(k)])
+        return "url:" + host + p.path.rstrip("/") + ("?" + query if query else "")
+    except ValueError:
+        return "url:" + str(url)
+
+
+def info_key(info):
+    name = info.get("extractor_key") or info.get("ie_key")
+    if name and info.get("id"):
+        return f"id:{name}:{info['id']}".lower()
+    return None
+
+
+def find_dup(device, keys):
+    with lock:
+        for entry in history:
+            if entry.get("device") == device and keys & set(entry.get("keys") or []):
+                return entry
+    return None
+
+
+def save_history():
+    hist["rev"] += 1
+    save_json(HISTORY_FILE, history)
+
+
+def add_history(job):
+    keys = set(job.get("_keys") or ()) | {url_key(job["url"])}
+    entry = {
+        "id": uuid.uuid4().hex[:12],
+        "url": job["url"],
+        "title": job["title"],
+        "site": job.get("site"),
+        "preset": job["preset_label"],
+        "device": job.get("device") or NO_NAME,
+        "time": time.time(),
+        "keys": sorted(keys),
+    }
+    with lock:
+        # Ein Link steht je Gerät nur einmal im Verlauf, mit dem neuesten Datum.
+        history[:] = [entry] + [e for e in history
+                                if not (e.get("device") == entry["device"] and keys & set(e.get("keys") or []))]
+        del history[MAX_LOG:]
+        save_history()
+
+
+def new_job(url, preset, playlist, device=None, force=False):
     job = {
         "id": uuid.uuid4().hex[:12],
         "url": url,
@@ -357,7 +421,10 @@ def new_job(url, preset, playlist):
         "failed": 0,
         "error": None,
         "created": time.time(),
+        "device": device or NO_NAME,
+        "dup": None,
         "_cancel": False,
+        "_force": bool(force),
     }
     with lock:
         jobs[job["id"]] = job
@@ -401,6 +468,17 @@ def run_job(job):
     def check_cancel():
         if job.get("_cancel"):
             raise DownloadCancelled()
+
+    def is_dup():
+        # Schon einmal von diesem Gerät geladen: erst nachfragen.
+        hit = None if job.get("_force") else find_dup(job.get("device") or NO_NAME, job["_keys"])
+        if hit:
+            job.update(status="confirm", detail="", dup={"time": hit.get("time"), "device": hit.get("device")})
+            if job["title"] == job["url"]:
+                job["title"] = hit.get("title") or job["title"]
+        return bool(hit)
+
+    job["_keys"] = {url_key(job["url"])}
 
     def on_progress(d):
         check_cancel()
@@ -453,11 +531,25 @@ def run_job(job):
         if JS_RUNTIMES:
             opts["js_runtimes"] = JS_RUNTIMES
         os.makedirs(config["folder"], exist_ok=True)
+        if is_dup():
+            return
         job["detail"] = "Link wird geprüft …"
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(job["url"], download=False, process=False)
             check_cancel()
+            # Kurzlinks (z. B. vm.tiktok.com) bis zum eigentlichen Video auflösen,
+            # damit dasselbe Video unter anderem Link wiedererkannt wird.
+            hops = 0
+            while info and info.get("_type") == "url" and info.get("url") and hops < 3:
+                hops += 1
+                job["_keys"].add(url_key(info["url"]))
+                info = ydl.extract_info(info["url"], download=False, process=False, ie_key=info.get("ie_key"))
+                check_cancel()
             if info:
+                if info_key(info):
+                    job["_keys"].add(info_key(info))
+                if is_dup():
+                    return
                 job["title"] = info.get("title") or job["title"]
                 job["thumbnail"] = info.get("thumbnail") or job["thumbnail"]
                 job["site"] = info.get("extractor_key") or info.get("ie_key") or job["site"]
@@ -476,6 +568,8 @@ def run_job(job):
             job["status"] = "done"
             job["percent"] = 100
             if result and not job["playlist"]:
+                if info_key(result):
+                    job["_keys"].add(info_key(result))
                 job["title"] = result.get("title") or job["title"]
                 job["thumbnail"] = result.get("thumbnail") or job["thumbnail"]
         else:
@@ -507,6 +601,11 @@ def worker():
             job["status"] = "running"
             run_job(job)
         job["finished"] = time.time()
+        if job["status"] == "done":
+            try:
+                add_history(job)
+            except Exception as exc:
+                print("Verlauf konnte nicht gespeichert werden:", exc)
         persist()
 
 
@@ -575,13 +674,38 @@ def local_only():
         abort(403)
 
 
+def clean_name(value):
+    return re.sub(r"\s+", " ", str(value or "")).strip()[:30]
+
+
+def current_device():
+    if g.local:
+        return "Dieser PC"
+    token = request.cookies.get(COOKIE)
+    return config["devices"].get(token_hash(token)) if token else None
+
+
+@app.post("/api/device")
+def set_device():
+    name = clean_name((request.get_json(silent=True) or {}).get("name"))
+    token = request.cookies.get(COOKIE)
+    if g.local or not token:
+        abort(403)
+    if not name:
+        return jsonify(error="Bitte einen Namen eingeben."), 400
+    config["devices"][token_hash(token)] = name
+    save_config()
+    return jsonify(ok=True)
+
+
 @app.post("/api/login")
 def login():
     ip = request.remote_addr
     fails = login_fails.setdefault(ip, [0, 0])
     if time.time() < fails[1]:
         return jsonify(error="Zu viele Fehlversuche. Bitte ein paar Minuten warten."), 429
-    password = str((request.get_json(silent=True) or {}).get("password") or "")
+    data = request.get_json(silent=True) or {}
+    password = str(data.get("password") or "")
     if not config["pw"] or not check_password_hash(config["pw"], password):
         fails[0] += 1
         if fails[0] >= 5:
@@ -590,6 +714,9 @@ def login():
     login_fails.pop(ip, None)
     token = secrets.token_urlsafe(32)
     config["tokens"] = (config["tokens"] + [token_hash(token)])[-20:]
+    config["devices"] = {h: n for h, n in config["devices"].items() if h in config["tokens"]}
+    if clean_name(data.get("device")):
+        config["devices"][token_hash(token)] = clean_name(data.get("device"))
     save_config()
     res = make_response(jsonify(ok=True))
     res.set_cookie(COOKIE, token, max_age=365 * 86400, httponly=True, samesite="Lax")
@@ -699,6 +826,8 @@ def state():
         setup=setup["text"],
         ffmpeg=bool(FFMPEG) or not tools_ready.is_set(),
         api_key=config["api_key"],
+        device=current_device(),
+        history_rev=hist["rev"],
     )
     if g.local:
         out.update(folder=config["folder"], lan=config["lan"], has_pw=bool(config["pw"]),
@@ -723,7 +852,8 @@ def download():
         return jsonify(error="Bitte mindestens einen Link einfügen (beginnt mit http:// oder https://)."), 400
     if len(urls) > 100:
         return jsonify(error="Höchstens 100 Links auf einmal."), 400
-    created = [new_job(u, preset, data.get("playlist")) for u in urls]
+    device = current_device()
+    created = [new_job(u, preset, data.get("playlist"), device) for u in urls]
     return jsonify(added=len(created))
 
 
@@ -758,7 +888,7 @@ def grab():
     if not link:
         return jsonify(error="Kein Link erhalten."), 400
     preset = data.get("preset") if data.get("preset") in PRESETS else "1080"
-    job = new_job(link.group(0), preset, False)
+    job = new_job(link.group(0), preset, False, clean_name(data.get("device")) or "Kurzbefehl", data.get("force"))
     deadline = time.time() + GRAB_TIMEOUT
     while job["status"] in ("queued", "running") and time.time() < deadline:
         time.sleep(0.4)
@@ -766,6 +896,10 @@ def grab():
         job["_cancel"] = True
         return jsonify(error="Der Download hat zu lange gedauert."), 504
     files = [f for f in job.get("files") or [] if os.path.isfile(f)]
+    if job["status"] == "confirm" and job.get("dup"):
+        when = time.strftime("%d.%m.%Y", time.localtime(job["dup"].get("time") or 0))
+        drop_job(job)
+        return jsonify(error=f"Schon am {when} geladen."), 409
     if job["status"] != "done" or not files:
         message = ("Das ist eine Playlist – bitte einen einzelnen Video-Link teilen."
                    if job["status"] == "confirm" else job.get("error") or "Download fehlgeschlagen.")
@@ -787,6 +921,28 @@ def grab():
     res.headers["Content-Length"] = str(os.path.getsize(path))
     res.headers.set("Content-Disposition", "attachment", filename=os.path.basename(path))
     return res
+
+
+@app.get("/api/history")
+def get_history():
+    with lock:
+        items = [{k: v for k, v in e.items() if k != "keys"} for e in history]
+    return jsonify(items=items, device=current_device() or NO_NAME, max=MAX_LOG)
+
+
+@app.post("/api/history/delete")
+def delete_history():
+    data = request.get_json(silent=True) or {}
+    with lock:
+        if data.get("id"):
+            history[:] = [e for e in history if e.get("id") != data["id"]]
+        elif data.get("all"):
+            device = data.get("device")
+            history[:] = [e for e in history if device and e.get("device") != device]
+        else:
+            return jsonify(error="Nichts ausgewählt."), 400
+        save_history()
+    return jsonify(ok=True)
 
 
 def get_job(job_id):
@@ -815,7 +971,10 @@ def job_action(job_id, action):
             job["status"] = "canceled"
     elif action == "confirm":
         if job["status"] == "confirm":
-            job.update(playlist=True, status="queued", detail="")
+            if job.get("dup"):
+                job.update(dup=None, _force=True, status="queued", detail="")
+            else:
+                job.update(playlist=True, status="queued", detail="")
             work.put(job["id"])
     elif action == "retry":
         if job["status"] in ("error", "canceled"):

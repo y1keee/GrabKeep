@@ -64,6 +64,14 @@ Die Einrichtung steht mit Adresse und persönlichem Schlüssel in der GrabKeep-O
 
 Optional legt ein Feld `preset` das Format fest (`1080` ist Standard, außerdem `720`, `best`, `mp3`). Der Kurzbefehl wartet auf das fertige Video; sehr lange Videos lädt man besser über die Web-App.
 
+## Verlauf
+
+GrabKeep merkt sich Titel und Link jedes fertigen Downloads, getrennt nach Gerät. Die Videos selbst stehen nicht im Verlauf, und er ist auf 2000 Einträge begrenzt; ältere fallen von selbst heraus.
+
+- **Gerätename:** Beim Anmelden gibt man dem Gerät einen Namen (z. B. „iPhone"). Im Kurzbefehl setzt ein Feld `device` denselben Namen; ohne Angabe heißt das Gerät dort „Kurzbefehl".
+- **Doppelte Downloads:** Hat dasselbe Gerät einen Link schon geladen, fragt die Oberfläche nach („Trotzdem laden"). Der Kurzbefehl bricht in dem Fall ab; mit dem Feld `force` = `true` lädt er trotzdem. Andere Geräte dürfen denselben Link ohne Nachfrage laden.
+- **Aufräumen:** Unter „Verlauf" lassen sich einzelne Einträge, ein Gerät oder alles löschen.
+
 ## Sicherheit
 
 - Ohne eingeschalteten Netzwerkzugriff ist GrabKeep nur vom eigenen PC aus erreichbar.
