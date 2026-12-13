@@ -172,7 +172,7 @@ const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const prepared = new Map();   // job.id -> File, bereit zum Teilen
-let presetsBuilt = false, timer = null, offline = false, local = false, accessTouched = false;
+let presetsBuilt = false, timer = null, offline = false, local = false, serverMode = false, accessTouched = false;
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -267,9 +267,9 @@ function renderJob(job) {
       const label = !canShareFiles() ? 'Speichern' : prepared.has(job.id) ? 'In Fotos sichern' : 'Aufs Gerät holen';
       const save = btn(label, () => saveToDevice(job, save), prepared.has(job.id) ? 'primary' : '');
       actions.append(save);
-      actions.append(btn('Vom PC löschen', () => { if (confirm('Datei auf dem PC löschen?')) { prepared.delete(job.id); act(job, 'delete')(); } }, 'quiet'));
+      actions.append(btn('Löschen', () => { if (confirm(serverMode ? 'Datei auf dem Server löschen?' : 'Datei auf dem PC löschen?')) { prepared.delete(job.id); act(job, 'delete')(); } }, 'quiet'));
     } else {
-      body.append(el('div', 'meta', 'Playlists liegen im Download-Ordner auf dem PC.'));
+      job.names.forEach((name, i) => { const a = el('a', 'meta', (i + 1) + '. ' + name); a.href = `/api/jobs/${job.id}/file/${i}?dl=1`; a.download = name; body.append(a); });
     }
     actions.append(remove());
   } else {
@@ -295,13 +295,14 @@ async function refresh() {
   try {
     const s = await api('/api/state');
     if (offline) { offline = false; say(''); }
-    local = s.local;
+    local = s.local; serverMode = s.server;
     $('login').hidden = true; $('app').hidden = false;
     document.querySelectorAll('.local').forEach(e => e.hidden = !local);
     if (!presetsBuilt) buildPresets(s.presets);
     if (local) { $('folder').textContent = s.folder; $('folder').title = s.folder; renderAccess(s); }
     if (s.setup) say(s.setup, true); else if ($('message').className === 'info' && /geladen/.test($('message').textContent)) say('');
     const notes = ['GrabKeep ' + s.version, 'yt-dlp ' + s.ytdlp];
+    if (s.keep_hours) notes.push('Dateien werden nach ' + s.keep_hours + ' Stunden vom Server gelöscht');
     if (s.ytdlp_update) notes.push('Update ' + s.ytdlp_update + ' wird beim nächsten Start aktiv');
     if (!s.ffmpeg) notes.push('ffmpeg fehlt – Internet prüfen und GrabKeep neu starten');
     $('footer').textContent = notes.join(' · ');
@@ -313,7 +314,7 @@ async function refresh() {
     if (e.status === 403) { document.body.replaceChildren(el('div', 'empty', 'Der Zugriff aus dem Netzwerk ist ausgeschaltet. Er lässt sich am PC in GrabKeep unter „iPhone und andere Geräte" einschalten.')); return; }
     offline = true;
     $('login').hidden = true; $('app').hidden = false;
-    say('GrabKeep ist nicht erreichbar. Läuft das Programm auf dem PC noch?');
+    say('GrabKeep ist nicht erreichbar. Läuft das Programm noch?');
   }
   timer = setTimeout(refresh, delay);
 }

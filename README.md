@@ -37,6 +37,21 @@ Fertige Videos lassen sich über „Speichern" aufs iPhone laden. Das Format „
 
 Der PC muss eingeschaltet sein. Ein aktives VPN auf dem PC kann den Zugriff aus dem WLAN blockieren, solange dort die Freigabe für das lokale Netzwerk ausgeschaltet ist.
 
+## Auf einem Server (Proxmox, Raspberry Pi, …)
+
+Läuft GrabKeep auf einem Dauergerät, muss kein PC an sein. Vom iPhone aus ist es dann jederzeit erreichbar.
+
+1. In Proxmox einen LXC-Container mit Debian 12 oder 13 anlegen (1 Kern, 1 GB RAM und 8 GB Platte reichen).
+2. In der Konsole des Containers als root ausführen:
+
+   ```bash
+   apt-get install -y wget && bash -c "$(wget -qO- https://raw.githubusercontent.com/y1keee/GrabKeep/main/install.sh)"
+   ```
+
+3. Passwort festlegen, wenn das Skript danach fragt. Am Ende zeigt es die Adresse an, z. B. `http://192.168.2.50:8765`.
+
+Im Server-Modus braucht jeder Zugriff das Passwort. GrabKeep und yt-dlp aktualisieren sich jede Nacht selbst. Heruntergeladene Dateien löscht der Server nach 24 Stunden wieder (einstellbar über `GRABKEEP_KEEP_HOURS` in `/etc/systemd/system/grabkeep.service`, `0` schaltet das Löschen ab).
+
 ## Sicherheit
 
 - Ohne eingeschalteten Netzwerkzugriff ist GrabKeep nur vom eigenen PC aus erreichbar.

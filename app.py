@@ -27,11 +27,16 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
-if FROZEN:
+# Server-Modus: ohne Bildschirm auf einem Dauergerät (z. B. Linux-Container).
+# Jeder Zugriff braucht dann das Passwort, es gibt keinen "lokalen" Benutzer.
+SERVER = os.environ.get("GRABKEEP_SERVER") == "1" or "--server" in sys.argv
+if os.environ.get("GRABKEEP_DATA"):
+    DATA_DIR = Path(os.environ["GRABKEEP_DATA"])
+elif FROZEN:
     DATA_DIR = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "GrabKeep"
 else:
     DATA_DIR = APP_DIR / "data"
@@ -97,7 +102,8 @@ from werkzeug.security import check_password_hash, generate_password_hash  # noq
 from werkzeug.serving import make_server  # noqa: E402
 from yt_dlp.utils import DownloadCancelled  # noqa: E402
 
-PORT = 8765
+PORT = int(os.environ.get("GRABKEEP_PORT") or 8765)
+KEEP_HOURS = float(os.environ.get("GRABKEEP_KEEP_HOURS") or 24)   # nur Server-Modus, 0 = nie löschen
 LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
 LOCAL_URL = f"http://127.0.0.1:{PORT}/"
 CONFIG_FILE = DATA_DIR / "config.json"
@@ -134,6 +140,8 @@ PRESETS = {
 
 
 def default_folder():
+    if SERVER:
+        return str(DATA_DIR / "downloads")
     return str(Path.home() / "Downloads" / "GrabKeep")
 
 
@@ -493,7 +501,28 @@ def worker():
         else:
             job["status"] = "running"
             run_job(job)
+        job["finished"] = time.time()
         persist()
+
+
+def cleanup_loop():
+    """Server-Modus: fertige Downloads nach KEEP_HOURS wieder löschen, damit
+    die Platte nicht vollläuft. Betrifft nur Dateien, die GrabKeep selbst lud."""
+    while True:
+        limit = time.time() - KEEP_HOURS * 3600
+        with lock:
+            old = [jobs[i] for i in order if jobs[i]["status"] not in ACTIVE
+                   and (jobs[i].get("finished") or jobs[i].get("created") or 0) < limit]
+        for job in old:
+            for path in job.get("files") or []:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+            forget(job["id"])
+        if old:
+            persist()
+        time.sleep(900)
 
 
 # ---------------------------------------------------------------- Zugriff
@@ -511,7 +540,7 @@ def is_local():
     # Nur Aufrufe vom eigenen Rechner unter der localhost-Adresse gelten als
     # vertraut. Die Host-Prüfung wehrt fremde Webseiten ab, die per
     # DNS-Rebinding an den lokalen Server heranwollen.
-    return request.remote_addr in ("127.0.0.1", "::1") and request.host in LOCAL_HOSTS
+    return not SERVER and request.remote_addr in ("127.0.0.1", "::1") and request.host in LOCAL_HOSTS
 
 
 @app.before_request
@@ -525,7 +554,7 @@ def guard():
             abort(415)
     if g.local:
         return None
-    if not (config["lan"] and config["pw"]):
+    if not ((SERVER or config["lan"]) and config["pw"]):
         abort(403)
     if request.path in PUBLIC_PATHS:
         return None
@@ -655,6 +684,8 @@ def state():
     out = dict(
         jobs=items,
         local=g.local,
+        server=SERVER,
+        keep_hours=KEEP_HOURS if SERVER else 0,
         presets=[{"id": k, "label": v["label"]} for k, v in PRESETS.items()],
         version=APP_VERSION,
         ytdlp=yt_dlp.version.__version__,
@@ -842,7 +873,7 @@ tray = None
 
 def start_server():
     global server
-    host = "0.0.0.0" if config["lan"] and config["pw"] else "127.0.0.1"
+    host = "0.0.0.0" if SERVER or (config["lan"] and config["pw"]) else "127.0.0.1"
     server = make_server(host, PORT, app, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     print(f"GrabKeep {APP_VERSION} lauscht auf {host}:{PORT} (yt-dlp {yt_dlp.version.__version__})")
@@ -908,7 +939,39 @@ def run_tray():
     return True
 
 
+def set_password_interactive():
+    import getpass
+    first = getpass.getpass("Neues GrabKeep-Passwort (mind. 6 Zeichen): ")
+    if len(first) < 6 or first != getpass.getpass("Passwort wiederholen: "):
+        sys.exit("Zu kurz oder nicht identisch – nichts geändert.")
+    config.update(pw=generate_password_hash(first), tokens=[])
+    save_config()
+    print("Passwort gespeichert.")
+
+
+def main_server():
+    if os.environ.get("GRABKEEP_PASSWORD"):
+        if not config["pw"] or not check_password_hash(config["pw"], os.environ["GRABKEEP_PASSWORD"]):
+            config.update(pw=generate_password_hash(os.environ["GRABKEEP_PASSWORD"]), tokens=[])
+            save_config()
+    if not config["pw"]:
+        sys.exit("Kein Passwort gesetzt. Erst `python app.py --set-password` ausführen "
+                 "oder GRABKEEP_PASSWORD setzen.")
+    restore()
+    for _ in range(WORKERS):
+        threading.Thread(target=worker, daemon=True).start()
+    threading.Thread(target=ensure_tools, daemon=True).start()
+    if KEEP_HOURS > 0:
+        threading.Thread(target=cleanup_loop, daemon=True).start()
+    start_server()
+    threading.Event().wait()
+
+
 def main():
+    if "--set-password" in sys.argv:
+        return set_password_interactive()
+    if SERVER:
+        return main_server()
     quiet = "--tray" in sys.argv or "--no-browser" in sys.argv
     if already_running():
         if not quiet:
