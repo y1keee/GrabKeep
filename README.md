@@ -52,6 +52,18 @@ Läuft GrabKeep auf einem Dauergerät, muss kein PC an sein. Vom iPhone aus ist 
 
 Im Server-Modus braucht jeder Zugriff das Passwort. GrabKeep und yt-dlp aktualisieren sich jede Nacht selbst. Heruntergeladene Dateien löscht der Server nach 24 Stunden wieder (einstellbar über `GRABKEEP_KEEP_HOURS` in `/etc/systemd/system/grabkeep.service`, `0` schaltet das Löschen ab).
 
+## iPhone-Kurzbefehl: Teilen → direkt in Fotos
+
+Der bequemste Weg am iPhone: in TikTok, Instagram oder YouTube auf „Teilen" → „GrabKeep" tippen, kurz warten, das Video liegt in den Fotos. GrabKeep löscht die Datei danach bei sich wieder.
+
+Die Einrichtung steht mit Adresse und persönlichem Schlüssel in der GrabKeep-Oberfläche unter „iPhone-Kurzbefehl". Kurzfassung:
+
+1. Kurzbefehle-App → „+" → Name „GrabKeep", unter ⓘ „Im Share-Sheet anzeigen" einschalten.
+2. Aktion „Inhalte von URL abrufen": URL `http://<adresse>:8765/api/grab`, Methode POST, Anfragetext JSON mit den Feldern `url` (Variable „Kurzbefehleingabe") und `key` (der Schlüssel aus der Oberfläche).
+3. Aktion „In Fotoalbum sichern".
+
+Optional legt ein Feld `preset` das Format fest (`1080` ist Standard, außerdem `720`, `best`, `mp3`). Der Kurzbefehl wartet auf das fertige Video; sehr lange Videos lädt man besser über die Web-App.
+
 ## Sicherheit
 
 - Ohne eingeschalteten Netzwerkzugriff ist GrabKeep nur vom eigenen PC aus erreichbar.

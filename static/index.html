@@ -164,6 +164,23 @@ footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: cen
     </div>
   </details>
 
+  <details class="card" id="shortcut" style="margin-top:10px">
+    <summary>iPhone-Kurzbefehl: Teilen → direkt in Fotos</summary>
+    <div class="inner">
+      <p>Einmal einrichten, danach in TikTok, Instagram oder YouTube auf „Teilen" → „GrabKeep" tippen. Das Video landet in den Fotos und wird hier wieder gelöscht.</p>
+      <ol>
+        <li>Kurzbefehle-App öffnen, „+" antippen, oben den Namen auf „GrabKeep" ändern.</li>
+        <li>Unten auf ⓘ tippen, „Im Share-Sheet anzeigen" einschalten. Bei „Empfängt" nur „URLs" und „Text" angehakt lassen.</li>
+        <li>Aktion „Inhalte von URL abrufen" hinzufügen. Als URL eintragen:<br><span class="addr" id="graburl"></span></li>
+        <li>In der Aktion den Pfeil aufklappen: Methode „POST", Anfragetext „JSON". Zwei Textfelder anlegen:<br>
+          <b>url</b> → Variable „Kurzbefehleingabe"<br>
+          <b>key</b> → <span class="addr" id="grabkey"></span></li>
+        <li>Aktion „In Fotoalbum sichern" hinzufügen. Fertig.</li>
+      </ol>
+      <p>Beim ersten Ausführen fragt das iPhone, ob der Kurzbefehl auf das Gerät im Netzwerk zugreifen und Fotos sichern darf – beides erlauben. Optional ein drittes Feld <b>preset</b> mit <b>720</b> oder <b>best</b>; ohne Angabe gilt 1080p.</p>
+    </div>
+  </details>
+
   <footer id="footer"></footer>
 </main>
 
@@ -296,6 +313,8 @@ async function refresh() {
     const s = await api('/api/state');
     if (offline) { offline = false; say(''); }
     local = s.local; serverMode = s.server;
+    $('graburl').textContent = location.origin + '/api/grab'; $('grabkey').textContent = s.api_key;
+    $('shortcut').hidden = local && !s.lan;
     $('login').hidden = true; $('app').hidden = false;
     document.querySelectorAll('.local').forEach(e => e.hidden = !local);
     if (!presetsBuilt) buildPresets(s.presets);

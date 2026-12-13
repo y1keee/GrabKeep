@@ -10,6 +10,7 @@ import importlib.abc
 import importlib.machinery
 import io
 import json
+import mimetypes
 import os
 import queue
 import re
@@ -27,7 +28,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -97,7 +98,7 @@ def _import_ytdlp():
 
 
 yt_dlp = _import_ytdlp()
-from flask import Flask, abort, g, jsonify, make_response, request, send_file, send_from_directory  # noqa: E402
+from flask import Flask, Response, abort, g, jsonify, make_response, request, send_file, send_from_directory  # noqa: E402
 from werkzeug.security import check_password_hash, generate_password_hash  # noqa: E402
 from werkzeug.serving import make_server  # noqa: E402
 from yt_dlp.utils import DownloadCancelled  # noqa: E402
@@ -150,6 +151,10 @@ config.setdefault("folder", default_folder())
 config.setdefault("lan", False)
 config.setdefault("pw", None)
 config.setdefault("tokens", [])
+if not config.get("api_key"):
+    # Schlüssel für den iPhone-Kurzbefehl (/api/grab)
+    config["api_key"] = secrets.token_urlsafe(18)
+    save_json(CONFIG_FILE, config)
 
 
 def save_config():
@@ -528,7 +533,8 @@ def cleanup_loop():
 # ---------------------------------------------------------------- Zugriff
 
 app = Flask(__name__, static_folder=None)
-PUBLIC_PATHS = {"/", "/manifest.json", "/icon-180.png", "/icon-512.png", "/api/login"}
+PUBLIC_PATHS = {"/", "/manifest.json", "/icon-180.png", "/icon-512.png", "/api/login", "/api/grab"}
+GRAB_TIMEOUT = 15 * 60
 login_fails = {}   # ip -> [anzahl, gesperrt_bis]
 
 
@@ -692,6 +698,7 @@ def state():
         ytdlp_update=setup["update"],
         setup=setup["text"],
         ffmpeg=bool(FFMPEG) or not tools_ready.is_set(),
+        api_key=config["api_key"],
     )
     if g.local:
         out.update(folder=config["folder"], lan=config["lan"], has_pw=bool(config["pw"]),
@@ -718,6 +725,68 @@ def download():
         return jsonify(error="Höchstens 100 Links auf einmal."), 400
     created = [new_job(u, preset, data.get("playlist")) for u in urls]
     return jsonify(added=len(created))
+
+
+def drop_job(job):
+    """Auftrag samt seiner heruntergeladenen Dateien entfernen."""
+    for path in job.get("files") or []:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+    forget(job["id"])
+    persist()
+
+
+@app.post("/api/grab")
+def grab():
+    """Für den iPhone-Kurzbefehl: nimmt einen Link an, wartet auf den Download
+    und liefert die fertige Datei zurück. Danach wird sie hier gelöscht."""
+    ip = request.remote_addr
+    fails = login_fails.setdefault(ip, [0, 0])
+    if time.time() < fails[1]:
+        return jsonify(error="Zu viele Fehlversuche. Bitte ein paar Minuten warten."), 429
+    data = request.get_json(silent=True) or {}
+    key = str(data.get("key") or "") or request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+    if not key or not secrets.compare_digest(key.encode(), config["api_key"].encode()):
+        fails[0] += 1
+        if fails[0] >= 5:
+            login_fails[ip] = [0, time.time() + 300]
+        return jsonify(error="Falscher Schlüssel."), 401
+    login_fails.pop(ip, None)
+    link = re.search(r"https?://\S+", str(data.get("url") or ""))
+    if not link:
+        return jsonify(error="Kein Link erhalten."), 400
+    preset = data.get("preset") if data.get("preset") in PRESETS else "1080"
+    job = new_job(link.group(0), preset, False)
+    deadline = time.time() + GRAB_TIMEOUT
+    while job["status"] in ("queued", "running") and time.time() < deadline:
+        time.sleep(0.4)
+    if job["status"] in ("queued", "running"):
+        job["_cancel"] = True
+        return jsonify(error="Der Download hat zu lange gedauert."), 504
+    files = [f for f in job.get("files") or [] if os.path.isfile(f)]
+    if job["status"] != "done" or not files:
+        message = ("Das ist eine Playlist – bitte einen einzelnen Video-Link teilen."
+                   if job["status"] == "confirm" else job.get("error") or "Download fehlgeschlagen.")
+        drop_job(job)
+        return jsonify(error=message), 422
+    path = files[0]
+
+    def stream():
+        # Eigener Generator statt send_file, damit die Datei nach der
+        # Übertragung (oder einem Abbruch) sicher gelöscht wird.
+        try:
+            with open(path, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    yield chunk
+        finally:
+            drop_job(job)
+
+    res = Response(stream(), mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
+    res.headers["Content-Length"] = str(os.path.getsize(path))
+    res.headers.set("Content-Disposition", "attachment", filename=os.path.basename(path))
+    return res
 
 
 def get_job(job_id):
