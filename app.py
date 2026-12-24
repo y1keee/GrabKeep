@@ -29,7 +29,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -111,8 +111,10 @@ LOCAL_URL = f"http://127.0.0.1:{PORT}/"
 CONFIG_FILE = DATA_DIR / "config.json"
 JOBS_FILE = DATA_DIR / "jobs.json"
 HISTORY_FILE = DATA_DIR / "history.json"
+FAILED_FILE = DATA_DIR / "failed.json"
 MAX_HISTORY = 200
 MAX_LOG = 2000        # Einträge im Verlauf; ältere fallen heraus
+MAX_FAILED = 500      # Einträge unter „Nicht geklappt“
 WORKERS = 2
 COOKIE = "grabkeep"
 
@@ -290,11 +292,19 @@ ERROR_HINTS = [
     (r"drm", "Dieser Inhalt ist kopiergeschützt (DRM) und kann nicht geladen werden."),
     (r"unsupported url", "Diese Seite wird nicht unterstützt."),
     (r"is not a valid url|no video (formats )?found|unable to extract", "Unter diesem Link wurde kein Video gefunden."),
+    # Vor „Anmeldung nötig“: Hier hält die Seite GrabKeep für einen Bot oder
+    # bremst, das Video selbst ist oft ganz normal öffentlich.
+    (r"not a bot|captcha|ip address is blocked|empty media response|js challenge",
+     "Die Seite blockt GrabKeep gerade (Bot-Schutz). Das Video kann trotzdem öffentlich sein. Später noch einmal versuchen."),
+    (r"\b429\b|too many requests|rate.?limit",
+     "Zu viele Anfragen – die Seite bremst gerade. Später noch einmal versuchen."),
     (r"private", "Das Video ist privat."),
-    (r"sign in|log ?in|login required|cookies|authenticat|members-only|age.?restrict|confirm your age",
-     "Dafür ist eine Anmeldung nötig (z. B. privat, altersbeschränkt oder nur für Mitglieder)."),
+    (r"members-only|join this channel", "Das Video ist nur für Mitglieder."),
+    (r"confirm your age|age.?restrict|comfortable for some audiences|inappropriate",
+     "Das Video ist altersbeschränkt. Die Seite zeigt es nur angemeldet."),
+    (r"sign in|log ?in|login required|cookies|authenticat|registered users",
+     "Die Seite zeigt das Video nur angemeldet."),
     (r"not available in your country|geo.?restrict|blocked in your", "Das Video ist in deinem Land gesperrt."),
-    (r"429|too many requests|rate.?limit", "Zu viele Anfragen – die Seite bremst gerade. Später noch einmal versuchen."),
     (r"removed|deleted|unavailable|does not exist|404", "Das Video ist nicht (mehr) verfügbar."),
     (r"getaddrinfo|timed out|connection|network|unreachable", "Keine Verbindung zur Seite. Internet prüfen und noch einmal versuchen."),
     (r"ffmpeg", "ffmpeg fehlt oder ist fehlgeschlagen – GrabKeep bitte neu starten."),
@@ -302,9 +312,13 @@ ERROR_HINTS = [
 ]
 
 
-def friendly_error(message):
+def raw_error(message):
     text = re.sub(r"\x1b\[[0-9;]*m", "", str(message or "")).strip()
-    text = re.sub(r"^ERROR:\s*", "", text)
+    return re.sub(r"^ERROR:\s*", "", text)
+
+
+def friendly_error(message):
+    text = raw_error(message)
     low = text.lower()
     for pattern, hint in ERROR_HINTS:
         if re.search(pattern, low):
@@ -382,7 +396,7 @@ def save_history():
 
 
 def add_history(job):
-    keys = set(job.get("_keys") or ()) | {url_key(job["url"])}
+    keys = job_keys(job)
     entry = {
         "id": uuid.uuid4().hex[:12],
         "url": job["url"],
@@ -399,6 +413,74 @@ def add_history(job):
                                 if not (e.get("device") == entry["device"] and keys & set(e.get("keys") or []))]
         del history[MAX_LOG:]
         save_history()
+
+
+# „Nicht geklappt“: Links, deren Download gescheitert ist. Sie bleiben stehen,
+# bis der Link doch noch klappt oder jemand sie entfernt.
+failed = [e for e in load_json(FAILED_FILE, []) if isinstance(e, dict) and e.get("id") and e.get("url")]
+fail = {"rev": 0}
+
+
+def save_failed():
+    fail["rev"] += 1
+    save_json(FAILED_FILE, failed)
+
+
+def job_keys(job):
+    return set(job.get("_keys") or ()) | {url_key(job["url"])}
+
+
+def add_failed(job, error=None):
+    keys = job_keys(job)
+    now = time.time()
+    with lock:
+        # Ein Link steht nur einmal da, egal wie oft und von wo er versucht wurde.
+        old = [e for e in failed if keys & set(e.get("keys") or [])]
+        title = job["title"]
+        if title == job["url"]:
+            title = next((e["title"] for e in old if e.get("title") and e["title"] != e["url"]), title)
+        entry = {
+            "id": old[0]["id"] if old else uuid.uuid4().hex[:12],
+            "url": job["url"],
+            "title": title,
+            "site": job.get("site") or next((e["site"] for e in old if e.get("site")), None),
+            "preset": job["preset"],
+            "preset_label": job["preset_label"],
+            "playlist": bool(job.get("playlist")),
+            "device": job.get("device") or NO_NAME,
+            "error": error or job.get("error") or "Unbekannter Fehler.",
+            "raw": "" if error else (job.get("raw") or "")[:1000],
+            "first": min([e.get("first") or now for e in old], default=now),
+            "time": now,
+            "tries": sum(e.get("tries") or 1 for e in old) + 1,
+            "keys": sorted(keys.union(*(e.get("keys") or [] for e in old))),
+        }
+        failed[:] = [entry] + [e for e in failed if e not in old]
+        del failed[MAX_FAILED:]
+        save_failed()
+
+
+def clear_failed(job):
+    keys = job_keys(job)
+    with lock:
+        rest = [e for e in failed if not keys & set(e.get("keys") or [])]
+        if len(rest) != len(failed):
+            failed[:] = rest
+            save_failed()
+
+
+def note_result(job):
+    """Nach jedem Auftrag: Verlauf und „Nicht geklappt“ nachführen."""
+    if job["status"] == "done":
+        add_history(job)
+        if job.get("failed"):
+            n = job["failed"]
+            add_failed(dict(job, error="Aus der Playlist hat 1 Video nicht geklappt." if n == 1
+                            else f"Aus der Playlist haben {n} Videos nicht geklappt."))
+        else:
+            clear_failed(job)
+    elif job["status"] == "error":
+        add_failed(job)
 
 
 def new_job(url, preset, playlist, device=None, force=False):
@@ -420,6 +502,7 @@ def new_job(url, preset, playlist, device=None, force=False):
         "files": [],
         "failed": 0,
         "error": None,
+        "raw": "",         # Originalmeldung zu error
         "created": time.time(),
         "device": device or NO_NAME,
         "dup": None,
@@ -564,6 +647,8 @@ def run_job(job):
             result = ydl.process_ie_result(info, download=True) if info else None
         job["files"] = collect_files(result)
         job["failed"] = len(log.errors) if job["playlist"] else 0
+        if job["failed"]:
+            job["raw"] = "\n".join(raw_error(m) for m in log.errors)[:1000]
         if job["files"]:
             job["status"] = "done"
             job["percent"] = 100
@@ -574,7 +659,8 @@ def run_job(job):
                 job["thumbnail"] = result.get("thumbnail") or job["thumbnail"]
         else:
             job["status"] = "error"
-            job["error"] = friendly_error(log.errors[-1] if log.errors else "Es wurde nichts heruntergeladen.")
+            message = log.errors[-1] if log.errors else "Es wurde nichts heruntergeladen."
+            job.update(error=friendly_error(message), raw=raw_error(message)[:1000])
     except DownloadCancelled:
         job["status"] = "canceled"
     except Exception as exc:  # yt-dlp meldet fast alles als DownloadError
@@ -582,7 +668,9 @@ def run_job(job):
             job["status"] = "canceled"
         else:
             job["status"] = "error"
-            job["error"] = friendly_error(log.errors[-1] if log.errors else exc)
+            message = log.errors[-1] if log.errors else exc
+            job.update(error=friendly_error(message), raw=raw_error(message)[:1000])
+            print(f"Fehler bei {job['url']}: {job['raw']}")
     finally:
         job["speed"] = job["eta"] = None
         if job["status"] != "confirm":
@@ -601,11 +689,10 @@ def worker():
             job["status"] = "running"
             run_job(job)
         job["finished"] = time.time()
-        if job["status"] == "done":
-            try:
-                add_history(job)
-            except Exception as exc:
-                print("Verlauf konnte nicht gespeichert werden:", exc)
+        try:
+            note_result(job)
+        except Exception as exc:
+            print("Verlauf konnte nicht gespeichert werden:", exc)
         persist()
 
 
@@ -633,6 +720,8 @@ def cleanup_loop():
 
 app = Flask(__name__, static_folder=None)
 PUBLIC_PATHS = {"/", "/manifest.json", "/icon-180.png", "/icon-512.png", "/api/login", "/api/grab"}
+FONT_WEIGHTS = (400, 500, 600, 700)
+PUBLIC_PATHS |= {f"/figtree-{w}.woff2" for w in FONT_WEIGHTS}
 GRAB_TIMEOUT = 15 * 60
 login_fails = {}   # ip -> [anzahl, gesperrt_bis]
 
@@ -766,7 +855,7 @@ def set_access():
 
 def make_icon(size):
     from PIL import Image, ImageDraw
-    img = Image.new("RGB", (size, size), "#2f6fed")
+    img = Image.new("RGB", (size, size), "#0a6cff")
     d = ImageDraw.Draw(img)
     u = size / 32
     w = max(1, round(2.8 * u))
@@ -797,10 +886,19 @@ def icon(size):
 def manifest():
     return jsonify(
         name="GrabKeep", short_name="GrabKeep", start_url="/", display="standalone",
-        background_color="#14161a", theme_color="#14161a",
+        background_color="#0c0c0e", theme_color="#0c0c0e",
         icons=[{"src": "/icon-180.png", "sizes": "180x180", "type": "image/png"},
                {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png"}],
     )
+
+
+@app.get("/figtree-<int:weight>.woff2")
+def font(weight):
+    if weight not in FONT_WEIGHTS:
+        abort(404)
+    res = send_from_directory(RES_DIR / "static", f"figtree-latin-{weight}-normal.woff2", mimetype="font/woff2")
+    res.headers["Cache-Control"] = "max-age=2592000"
+    return res
 
 
 @app.get("/")
@@ -828,6 +926,8 @@ def state():
         api_key=config["api_key"],
         device=current_device(),
         history_rev=hist["rev"],
+        failed_rev=fail["rev"],
+        failed_count=len(failed),
     )
     if g.local:
         out.update(folder=config["folder"], lan=config["lan"], has_pw=bool(config["pw"]),
@@ -894,7 +994,9 @@ def grab():
         time.sleep(0.4)
     if job["status"] in ("queued", "running"):
         job["_cancel"] = True
-        return jsonify(error="Der Download hat zu lange gedauert."), 504
+        message = "Der Download hat zu lange gedauert."
+        add_failed(job, message + " Lange Videos besser hier im Browser laden.")
+        return jsonify(error=message), 504
     files = [f for f in job.get("files") or [] if os.path.isfile(f)]
     if job["status"] == "confirm" and job.get("dup"):
         when = time.strftime("%d.%m.%Y", time.localtime(job["dup"].get("time") or 0))
@@ -903,6 +1005,8 @@ def grab():
     if job["status"] != "done" or not files:
         message = ("Das ist eine Playlist – bitte einen einzelnen Video-Link teilen."
                    if job["status"] == "confirm" else job.get("error") or "Download fehlgeschlagen.")
+        if job["status"] == "confirm":
+            add_failed(job, "Der Link ist eine Playlist. Der Kurzbefehl kann nur einzelne Videos.")
         drop_job(job)
         return jsonify(error=message), 422
     path = files[0]
@@ -945,6 +1049,50 @@ def delete_history():
     return jsonify(ok=True)
 
 
+@app.get("/api/failed")
+def get_failed():
+    with lock:
+        items = [{k: v for k, v in e.items() if k != "keys"} for e in failed]
+    return jsonify(items=items, max=MAX_FAILED)
+
+
+@app.post("/api/failed/retry")
+def retry_failed():
+    data = request.get_json(silent=True) or {}
+    with lock:
+        picked = [e for e in failed if data.get("all") or e["id"] == data.get("id")]
+        if not picked:
+            return jsonify(error="Den Eintrag gibt es nicht mehr."), 404
+        busy = {url_key(jobs[i]["url"]) for i in order if jobs[i]["status"] in ACTIVE}
+        started = 0
+        for e in reversed(picked):   # neueste landen oben in der Liste
+            key = url_key(e["url"])
+            if key in busy:
+                continue
+            busy.add(key)
+            # Der alte Fehlversuch muss nicht zusätzlich unter Downloads stehen.
+            for i in [i for i in order if jobs[i]["status"] in ("error", "canceled") and url_key(jobs[i]["url"]) == key]:
+                forget(i)
+            preset = e.get("preset") if e.get("preset") in PRESETS else "1080"
+            job = new_job(e["url"], preset, e.get("playlist"), current_device(), force=True)
+            job["title"] = e.get("title") or e["url"]
+            started += 1
+    if not started:
+        return jsonify(error="Der Link wird gerade schon geladen."), 409
+    return jsonify(started=started)
+
+
+@app.post("/api/failed/delete")
+def delete_failed():
+    data = request.get_json(silent=True) or {}
+    if not data.get("id") and not data.get("all"):
+        return jsonify(error="Nichts ausgewählt."), 400
+    with lock:
+        failed[:] = [] if data.get("all") else [e for e in failed if e["id"] != data["id"]]
+        save_failed()
+    return jsonify(ok=True)
+
+
 def get_job(job_id):
     job = jobs.get(job_id)
     if not job:
@@ -978,7 +1126,7 @@ def job_action(job_id, action):
             work.put(job["id"])
     elif action == "retry":
         if job["status"] in ("error", "canceled"):
-            job.update(status="queued", error=None, percent=0, failed=0, files=[], _cancel=False)
+            job.update(status="queued", error=None, raw="", percent=0, failed=0, files=[], _cancel=False)
             work.put(job["id"])
     elif action in ("remove", "delete"):
         if job["status"] in ("queued", "running"):

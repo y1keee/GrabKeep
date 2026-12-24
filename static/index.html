@@ -8,217 +8,339 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="GrabKeep">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#14161a" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#0C0C0E">
 <title>GrabKeep</title>
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="icon" href="/icon-180.png">
+<script>
+// Vor dem ersten Zeichnen, damit die Seite nicht erst dunkel und dann hell ist.
+const heller = matchMedia('(prefers-color-scheme: light)');
+function setTheme() {
+  const wish = localStorage.getItem('thema') || 'auto';
+  const light = wish === 'hell' || (wish === 'auto' && heller.matches);
+  document.documentElement.dataset.thema = light ? 'hell' : 'dunkel';
+  document.querySelector('meta[name=theme-color]').content = light ? '#F2F2F5' : '#0C0C0E';
+}
+setTheme();
+heller.addEventListener('change', setTheme);
+</script>
 <style>
+@font-face { font-family: Figtree; font-weight: 400; font-display: swap; src: url(/figtree-400.woff2) format("woff2"); }
+@font-face { font-family: Figtree; font-weight: 500; font-display: swap; src: url(/figtree-500.woff2) format("woff2"); }
+@font-face { font-family: Figtree; font-weight: 600; font-display: swap; src: url(/figtree-600.woff2) format("woff2"); }
+@font-face { font-family: Figtree; font-weight: 700; font-display: swap; src: url(/figtree-700.woff2) format("woff2"); }
+
 :root {
-  --bg: #f4f5f7; --card: #ffffff; --text: #171a1f; --muted: #667080; --line: #dfe3e8;
-  --accent: #2f6fed; --accent-text: #ffffff; --ok: #1a8a4a; --bad: #c9372c; --warn: #a15c00;
-  --field: #ffffff; --track: #e6e9ee;
+  --bg: #0C0C0E; --card: #1A1A1D; --in: #26262A; --line: #2C2C31; --fg: #F2F2F4; --mut: #9A9AA2;
+  --acc: #266EE4; --acct: #6AA8FF; --auf-acc: #FFFFFF; --ok: #34C77B; --rot: #FF6F67; --gelb: #FFB340;
+  --schatten-1: 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent), 0 1px 2px rgb(0 0 0 / .08), 0 8px 24px -12px rgb(0 0 0 / .22);
+  --schatten-3: 0 0 0 1px var(--line), 0 4px 8px rgb(0 0 0 / .2), 0 24px 56px -16px rgb(0 0 0 / .6);
+  --r: 18px; --r-k: 12px; --abstand: 16px; --rand: 24px;
+  --fokus: 0 0 0 3px color-mix(in srgb, var(--acc) 45%, transparent);
+  color-scheme: dark;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14161a; --card: #1d2026; --text: #e8eaee; --muted: #98a1ae; --line: #2e333b;
-    --accent: #5b8ef5; --accent-text: #0e1116; --ok: #4cc27d; --bad: #f0786d; --warn: #e0a348;
-    --field: #15181c; --track: #2a2f37;
-  }
+:root[data-thema="hell"] {
+  --bg: #F2F2F5; --card: #FFFFFF; --in: #F2F2F5; --line: #E4E4E9; --fg: #111114; --mut: #5F5F69;
+  --acc: #0A6CFF; --acct: #0057D9; --ok: #146E3F; --rot: #BF2820; --gelb: #8A5800;
+  --schatten-1: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(0 0 0 / .05), 0 8px 24px -12px rgb(20 20 40 / .14);
+  --schatten-3: 0 0 0 1px rgb(0 0 0 / .06), 0 4px 8px rgb(0 0 0 / .08), 0 24px 56px -16px rgb(20 20 40 / .3);
+  color-scheme: light;
 }
-* { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; }
-main { max-width: 820px; margin: 0 auto;
-  padding: calc(24px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(50px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
-header { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-header h1 { font-size: 22px; margin: 0; flex: 1; letter-spacing: -0.01em; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-textarea, input[type=text], input[type=password] {
-  width: 100%; background: var(--field); color: var(--text); border: 1px solid var(--line);
-  border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 16px;
-}
-textarea { resize: vertical; min-height: 64px; }
-textarea:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-button {
-  font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--text);
-  border-radius: 8px; padding: 7px 12px; cursor: pointer; white-space: nowrap;
-}
-button:hover { border-color: var(--muted); }
-button:disabled { opacity: .55; cursor: default; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; padding: 9px 20px; }
-button.small { padding: 5px 10px; font-size: 13px; }
-button.quiet { border-color: transparent; color: var(--muted); background: none; }
-button.quiet:hover { color: var(--text); }
-.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-.grow { flex: 1; }
-.presets { display: flex; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
-.presets label { cursor: pointer; flex: 1 0 auto; text-align: center; }
-.presets input { position: absolute; opacity: 0; pointer-events: none; }
-.presets span { display: block; padding: 7px 13px; font-size: 14px; border-right: 1px solid var(--line); }
-.presets label:last-child span { border-right: 0; }
-.presets input:checked + span { background: var(--accent); color: var(--accent-text); }
-.presets input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -2px; }
-.check { display: flex; gap: 7px; align-items: center; color: var(--muted); font-size: 14px; cursor: pointer; }
-.folder { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; color: var(--muted); }
-.folder code { color: var(--text); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
-#message { margin-top: 10px; color: var(--bad); font-size: 14px; }
-#message.info { color: var(--muted); }
-.listhead { display: flex; align-items: center; margin: 26px 2px 10px; }
-.listhead h2 { font-size: 15px; margin: 0; flex: 1; color: var(--muted); font-weight: 600; }
-#jobs { display: flex; flex-direction: column; gap: 8px; }
-.job { display: flex; gap: 12px; padding: 10px; align-items: stretch; }
-.thumb { width: 112px; height: 63px; flex: none; border-radius: 6px; background: var(--track); object-fit: cover; }
-.body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; justify-content: center; }
-.title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta { font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.meta.ok { color: var(--ok); } .meta.bad { color: var(--bad); white-space: normal; } .meta.warn { color: var(--warn); white-space: normal; }
-.bar { height: 6px; background: var(--track); border-radius: 3px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .4s; }
-.bar.wait i { width: 30%; animation: slide 1.3s infinite ease-in-out; }
-@keyframes slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
-.actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: flex-end; flex: none; }
-.empty { color: var(--muted); text-align: center; padding: 30px 10px; }
-details.card { margin-top: 26px; padding: 0; }
-details summary { padding: 12px 16px; cursor: pointer; font-weight: 600; }
-details .inner { padding: 0 16px 16px; font-size: 14px; }
-details p { margin: 0 0 10px; color: var(--muted); }
-details ol { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
-.addr { font-weight: 600; color: var(--text); user-select: all; }
-.pwrow { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.pwrow input { flex: 1; min-width: 180px; }
-select { font: inherit; background: var(--field); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; max-width: 100%; }
-.hrow { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
-.hrow a.title { display: block; color: var(--text); text-decoration: none; }
-.hrow a.title:hover { text-decoration: underline; }
-#login { max-width: 380px; margin: 12vh auto 0; }
-#login h1 { font-size: 22px; margin: 0 0 14px; }
-footer { margin-top: 26px; font-size: 13px; color: var(--muted); text-align: center; }
+
+* { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
-@media (max-width: 560px) {
-  .job { flex-wrap: wrap; } .thumb { width: 96px; height: 54px; }
-  .body { flex-basis: calc(100% - 110px); }
-  .actions { width: 100%; justify-content: flex-start; }
-  button.small { padding: 8px 12px; font-size: 14px; }
-  #go { flex: 1; } #paste { flex: 1; }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+body { background: var(--bg); color: var(--fg); min-height: 100vh; font: 15px/1.45 Figtree, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+#app {
+  max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--abstand);
+  padding: calc(20px + env(safe-area-inset-top)) calc(var(--rand) + env(safe-area-inset-right)) calc(96px + env(safe-area-inset-bottom)) calc(var(--rand) + env(safe-area-inset-left));
 }
-@media (prefers-reduced-motion: reduce) { .bar i, .bar.wait i { transition: none; animation: none; } }
+header { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+h1 { font-size: 22px; font-weight: 700; letter-spacing: -.02em; flex: 1; }
+h2 { font-size: 15px; font-weight: 700; }
+h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.neben, small { color: var(--mut); font-size: 13px; }
+small { display: block; font-weight: 400; }
+a { color: var(--acct); }
+
+button, .knopf {
+  font: inherit; font-weight: 600; min-height: 44px; padding: 0 18px; border: 0; border-radius: var(--r-k);
+  color: var(--fg); background: var(--in); cursor: pointer; white-space: nowrap; touch-action: manipulation;
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+button.haupt { background: var(--acc); color: var(--auf-acc); font-weight: 700; }
+button.blau { color: var(--acct); }
+header button { background: var(--card); }
+@media (hover: hover) {
+  button:hover:not(:disabled), .knopf:hover { filter: brightness(1.12); }
+  :root[data-thema="hell"] button:hover:not(:disabled), :root[data-thema="hell"] .knopf:hover { filter: brightness(.96); }
+}
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, .knopf:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, label:has(:focus-visible) { outline: 0; box-shadow: var(--fokus); }
+.x { width: 44px; padding: 0; flex: none; background: none; color: var(--mut); }
+.x::before { content: ""; width: 16px; height: 16px; background: currentColor; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M5 5l14 14M19 5L5 19'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+.karte { background: var(--card); border-radius: var(--r); box-shadow: var(--schatten-1); padding: 18px 20px; }
+textarea, input[type=text], input[type=password] {
+  font: inherit; font-size: 16px; width: 100%; min-height: 44px; padding: 10px 14px; border: 0; border-radius: var(--r-k); background: var(--in); color: var(--fg);
+}
+textarea { display: block; resize: vertical; min-height: 76px; }
+::placeholder { color: var(--mut); opacity: 1; }
+select { font: inherit; font-size: 16px; font-weight: 600; min-height: 44px; min-width: 0; max-width: 100%; padding: 0 12px; border: 0; border-radius: var(--r-k); background: var(--card); color: var(--fg); }
+.reihe { display: flex; align-items: center; gap: 8px 12px; flex-wrap: wrap; margin-top: 12px; }
+.platz { flex: 1; }
+
+/* Umschalter: Formate und Reiter */
+.segment { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--in); }
+.segment label, .segment button { position: relative; flex: 1 1 auto; min-height: 40px; padding: 0 14px; border-radius: 10px; display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 600; font-size: 14px; color: var(--mut); background: none; cursor: pointer; white-space: nowrap; }
+.segment input { position: absolute; opacity: 0; pointer-events: none; }
+.segment label:has(:checked), .segment [aria-selected=true] { background: var(--card); color: var(--fg); box-shadow: var(--schatten-1); }
+#reiter { background: var(--card); box-shadow: var(--schatten-1); margin-top: 8px; }
+#reiter button { font-size: 15px; min-height: 44px; }
+#reiter [aria-selected=true] { background: var(--in); box-shadow: none; }
+#reiter button:focus-visible, .segment label:has(:focus-visible) { box-shadow: var(--fokus); }
+.zahl { min-width: 22px; padding: 1px 7px; border-radius: 99px; font-size: 12px; font-weight: 700; text-align: center; background: color-mix(in srgb, var(--rot) 20%, transparent); color: var(--rot); }
+
+.schalter { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; font-size: 14px; font-weight: 500; cursor: pointer; border-radius: 8px; }
+[role=switch] { appearance: none; flex: none; width: 48px; height: 28px; margin: 0; border-radius: 99px; background: var(--mut); cursor: pointer; position: relative; transition: background .15s; }
+[role=switch]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+[role=switch]:checked { background: var(--acc); }
+[role=switch]:checked::after { transform: translateX(20px); }
+
+/* Listen */
+.kopf { display: flex; align-items: center; gap: 12px; min-height: 44px; margin-bottom: 12px; }
+.kopf .neben { flex: 1; }
+.kopf button { background: var(--card); }
+#jobs, #failed { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--abstand); }
+#failed { align-items: start; }
+.job { padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.bild { position: relative; aspect-ratio: 16 / 9; background: var(--in); display: grid; place-items: center; color: var(--mut); font-weight: 700; font-size: 14px; flex: none; overflow: hidden; }
+.bild img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.innen { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.titel { font-weight: 700; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.stand { display: flex; gap: 9px; font-size: 14px; flex: 1; overflow-wrap: anywhere; min-width: 0; }
+.stand::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--mut); }
+.stand.ok::before { background: var(--ok); } .stand.gelb::before { background: var(--gelb); } .stand.rot::before { background: var(--rot); } .stand.blau::before { background: var(--acct); }
+.knoepfe { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.knoepfe > button, .knoepfe > .knopf { flex: 1 1 auto; padding: 0 14px; }
+.knoepfe > .x { flex: none; padding: 0; }
+.job .innen > .neben { overflow-wrap: anywhere; }
+.dateien { display: grid; gap: 2px; max-height: 200px; overflow-y: auto; font-size: 14px; }
+.dateien a { padding: 8px 0; overflow-wrap: anywhere; }
+progress { appearance: none; display: block; width: 100%; height: 6px; border: 0; border-radius: 3px; overflow: hidden; background: var(--in); }
+progress::-webkit-progress-bar { background: var(--in); }
+progress::-webkit-progress-value { background: var(--acc); border-radius: 3px; transition: width .4s; }
+progress::-moz-progress-bar { background: var(--acc); }
+.wartet { height: 6px; border-radius: 3px; overflow: hidden; background: var(--in); }
+.wartet::before { content: ""; display: block; width: 30%; height: 100%; border-radius: 3px; background: var(--acc); animation: lauf 1.3s infinite ease-in-out; }
+@keyframes lauf { 0% { transform: translateX(-100%); } 100% { transform: translateX(340%); } }
+
+.leer { text-align: center; padding: 44px 20px; }
+.leer h2 { margin-bottom: 4px; }
+#histlist { padding-top: 6px; padding-bottom: 6px; }
+.zeile { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.zeile:first-child { border-top: 0; }
+.zeile > div { flex: 1; min-width: 0; }
+.zeile a { display: block; color: var(--fg); font-weight: 600; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zeile a:hover { text-decoration: underline; }
+.zeile .x { margin-right: -14px; }
+#histmore { margin-top: 12px; width: 100%; background: var(--card); }
+details.roh { font-size: 13px; }
+details.roh summary { min-height: 36px; padding: 8px 0; cursor: pointer; font-weight: 600; color: var(--mut); border-radius: 6px; }
+details.roh p { overflow-wrap: anywhere; color: var(--mut); background: var(--in); border-radius: var(--r-k); padding: 10px 12px; max-height: 160px; overflow-y: auto; white-space: pre-wrap; user-select: text; }
+
+/* Meldung unten */
+#message { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); width: max-content; max-width: min(620px, calc(100vw - 28px)); display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--card); border-radius: var(--r-k); box-shadow: var(--schatten-3); font-size: 14px; }
+#message::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--rot); }
+#message.info::before { background: var(--acct); }
+#message span { overflow-wrap: anywhere; }
+
+/* Einstellungen */
+dialog { margin: auto; width: min(640px, calc(100vw - 28px)); max-height: 88vh; overflow-y: auto; border: 0; border-radius: var(--r); padding: 24px; background: var(--card); color: var(--fg); box-shadow: var(--schatten-3); }
+dialog::backdrop { background: rgb(0 0 0 / .55); }
+dialog h2 { font-size: 18px; margin-bottom: 14px; }
+dialog h2:focus { outline: 0; }
+dialog section { border-top: 1px solid var(--line); padding: 16px 0; }
+dialog section p { font-size: 14px; color: var(--mut); overflow-wrap: anywhere; }
+dialog p + p, dialog ol + p { margin-top: 10px; }
+dialog ol { margin: 10px 0 0; padding-left: 20px; color: var(--mut); font-size: 14px; display: grid; gap: 8px; }
+dialog b, .adresse { color: var(--fg); font-weight: 600; }
+.adresse { user-select: all; overflow-wrap: anywhere; }
+.feld { display: flex; gap: 8px; margin-top: 8px; }
+.feld input { flex: 1; min-width: 0; }
+.unten { display: flex; justify-content: flex-end; gap: 8px; border-top: 1px solid var(--line); padding-top: 16px; }
+details.klapp summary { min-height: 44px; padding: 11px 0; cursor: pointer; font-weight: 700; border-radius: 6px; }
+.fehler { color: var(--rot) !important; margin-top: 8px; font-size: 14px; }
+.fehler:empty { display: none; }
+
+#login { max-width: 400px; margin: 0 auto; padding: calc(14vh + env(safe-area-inset-top)) 18px 40px; }
+#login h1 { font-size: 26px; margin-bottom: 4px; }
+#login form { display: grid; gap: 10px; margin-top: 18px; }
+#login label { font-size: 14px; font-weight: 600; display: grid; gap: 6px; }
+
+@media (max-width: 620px) {
+  :root { --rand: 14px; --abstand: 12px; }
+  .karte { padding: 14px; }
+  #presets { width: 100%; }
+  #presets label { padding: 0 6px; font-size: 13px; }
+  #reiter button { padding: 0 8px; font-size: 14px; gap: 6px; }
+  .eingabe .platz { display: none; }
+  #go, #paste { flex: 1; }
+  #plzeile { width: 100%; }
+  #jobs, #failed { grid-template-columns: minmax(0, 1fr); }
+  .job { padding: 0; }
+  /* Am Handy klein links statt groß oben, sonst passt kaum ein Video auf den Schirm. */
+  .job.mitbild { display: grid; grid-template-columns: 124px minmax(0, 1fr); }
+  .job.mitbild .bild { aspect-ratio: auto; margin: 12px 0 0 12px; height: 63px; border-radius: 10px; font-size: 12px; }
+  .job.mitbild .innen { display: contents; }
+  .job.mitbild .titel { padding: 12px 12px 0; align-self: center; font-size: 14px; max-height: 63px; }
+  .job.mitbild .innen > :not(.titel) { grid-column: 1 / -1; margin: 10px 12px 0; }
+  .job.mitbild .innen > :last-child { margin-bottom: 12px; }
+  .innen { padding: 14px; }
+  .job.mitbild progress { width: auto; }
+  #failhead { flex-wrap: wrap; gap: 8px; }
+  #failhead .neben { flex: 1 0 100%; }
+  #failhead button { flex: 1; }
+  dialog { padding: 18px; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; } .wartet::before { animation: none; width: 100%; opacity: .5; } }
 </style>
 </head>
 <body>
 <main id="login" hidden>
   <h1>GrabKeep</h1>
-  <form class="card" id="loginform">
-    <input type="password" id="password" placeholder="Passwort" aria-label="Passwort" autocomplete="current-password">
-    <input type="text" id="devname" placeholder="Name dieses Geräts (z. B. iPhone)" aria-label="Name dieses Geräts" maxlength="30" style="margin-top:10px">
-    <div class="row"><span class="grow"></span><button class="primary">Anmelden</button></div>
-    <div id="loginmsg" role="alert" style="color:var(--bad);font-size:14px;margin-top:10px"></div>
+  <p class="neben">Videos und Musik holen und behalten.</p>
+  <form class="karte" id="loginform">
+    <label>Passwort<input type="password" id="password" autocomplete="current-password"></label>
+    <label>Name dieses Geräts<input type="text" id="devname" placeholder="z. B. iPhone" maxlength="30"></label>
+    <button class="haupt">Anmelden</button>
+    <p id="loginmsg" class="fehler" role="alert"></p>
   </form>
 </main>
 
 <main id="app" hidden>
   <header>
     <h1>GrabKeep</h1>
-    <button class="quiet local" id="quit" title="Programm im Hintergrund beenden">Beenden</button>
+    <button id="einstellen" type="button">Einstellungen</button>
   </header>
 
-  <section class="card" id="namecard" style="margin-bottom:10px" hidden>
-    <p style="margin:0 0 10px;color:var(--muted);font-size:14px">Wie heißt dieses Gerät? Der Name trennt den Verlauf nach Geräten.</p>
-    <div class="pwrow">
+  <section class="karte" id="namecard" hidden>
+    <h2>Wie heißt dieses Gerät?</h2>
+    <p class="neben">Der Name trennt den Verlauf nach Geräten.</p>
+    <form class="feld" id="nameform">
       <input type="text" id="devname2" placeholder="z. B. iPhone oder PC" aria-label="Name dieses Geräts" maxlength="30">
-      <button id="savename">Speichern</button>
-    </div>
+      <button>Speichern</button>
+    </form>
   </section>
 
-  <section class="card">
-    <textarea id="urls" placeholder="Link einfügen – mehrere Links jeweils in eine eigene Zeile" aria-label="Links" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-    <div class="row">
-      <div class="presets" id="presets" role="radiogroup" aria-label="Format"></div>
-      <span class="grow"></span>
-      <button id="paste">Einfügen</button>
-      <button class="primary" id="go">Herunterladen</button>
+  <section class="karte eingabe" aria-label="Neuer Download">
+    <textarea id="urls" placeholder="Link einfügen, mehrere Links untereinander" aria-label="Links" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <div class="reihe">
+      <div class="segment" id="presets" role="radiogroup" aria-label="Format"></div>
+      <span class="platz"></span>
+      <button id="paste" type="button">Einfügen</button>
+      <button class="haupt" id="go" type="button">Herunterladen</button>
     </div>
-    <div class="row">
-      <label class="check"><input type="checkbox" id="playlist"> Ganze Playlist laden, wenn der Link zu einer gehört</label>
-    </div>
-    <div class="folder local">
-      <span>Speicherort:</span><code id="folder" title=""></code>
-      <button class="small" id="pick">Ändern</button>
-      <button class="small" id="openfolder">Öffnen</button>
-    </div>
-    <div id="message" role="alert"></div>
+    <label class="schalter" id="plzeile" style="margin-top:8px"><span>Ganze Playlist laden<small>Nur wenn der Link zu einer gehört</small></span><input type="checkbox" role="switch" id="playlist"></label>
   </section>
 
-  <div class="listhead">
-    <h2>Downloads</h2>
-    <button class="small quiet" id="clear">Fertige entfernen</button>
+  <div class="segment" id="reiter" role="tablist" aria-label="Listen">
+    <button type="button" role="tab" id="t-jobs" aria-controls="p-jobs">Downloads</button>
+    <button type="button" role="tab" id="t-failed" aria-controls="p-failed">Nicht geklappt<span class="zahl" id="failcount" hidden></span></button>
+    <button type="button" role="tab" id="t-history" aria-controls="p-history">Verlauf</button>
   </div>
-  <div id="jobs"></div>
 
-  <details class="card" id="history">
-    <summary>Verlauf</summary>
-    <div class="inner">
-      <div class="pwrow" style="margin-bottom:10px">
-        <select id="histdev" aria-label="Gerät"></select>
-        <span class="grow"></span>
-        <button class="small quiet" id="histclear">Verlauf leeren</button>
-      </div>
-      <div id="histlist"></div>
-      <button class="small" id="histmore" style="margin-top:10px" hidden>Mehr anzeigen</button>
-      <p id="histnote" style="margin:12px 0 0"></p>
-    </div>
-  </details>
+  <section id="p-jobs" role="tabpanel" aria-labelledby="t-jobs">
+    <div class="kopf" id="jobshead"><p class="neben" id="jobsnote"></p><button id="clear" type="button">Liste leeren</button></div>
+    <div id="jobs"></div>
+  </section>
 
-  <details class="card local" id="access" style="margin-top:10px">
-    <summary>iPhone und andere Geräte</summary>
-    <div class="inner">
-      <p>Erlaubt Geräten im selben WLAN, GrabKeep mit Passwort zu benutzen. Der PC lädt das Video, das Gerät speichert es danach bei sich.</p>
-      <label class="check" style="margin-bottom:10px"><input type="checkbox" id="lan"> Zugriff aus dem Netzwerk erlauben</label>
-      <div class="pwrow">
-        <input type="password" id="newpw" placeholder="Passwort festlegen (mind. 6 Zeichen)" aria-label="Neues Passwort" autocomplete="new-password">
-        <button id="saveaccess">Speichern</button>
-      </div>
-      <div id="accessinfo" style="margin-top:12px" hidden>
-        <p>Auf dem iPhone in Safari öffnen: <span class="addr" id="addr"></span></p>
-        <ol>
-          <li>Passwort eingeben.</li>
-          <li>Teilen-Symbol antippen und „Zum Home-Bildschirm" wählen.</li>
-        </ol>
-        <p>Fragt Windows beim Einschalten nach der Firewall, „Zugriff zulassen" für private Netzwerke wählen. Ein aktives VPN auf dem PC kann den Zugriff blockieren, solange dort die Freigabe für das lokale Netzwerk aus ist.</p>
-      </div>
-      <div id="accessmsg" role="alert" style="margin-top:8px;color:var(--bad)"></div>
-    </div>
-  </details>
+  <section id="p-failed" role="tabpanel" aria-labelledby="t-failed" hidden>
+    <div class="kopf" id="failhead"><p class="neben">Diese Links bleiben hier, bis sie klappen oder du sie entfernst.</p><button id="failclear" type="button">Alle entfernen</button><button id="failall" class="blau" type="button">Alle nochmal</button></div>
+    <div id="failed"></div>
+  </section>
 
-  <details class="card" id="shortcut" style="margin-top:10px">
-    <summary>iPhone-Kurzbefehl: Teilen → direkt in Fotos</summary>
-    <div class="inner">
-      <p>Einmal einrichten, danach in TikTok, Instagram oder YouTube auf „Teilen" → „GrabKeep" tippen. Das Video landet in den Fotos und wird hier wieder gelöscht.</p>
-      <ol>
-        <li>Kurzbefehle-App öffnen, „+" antippen, oben den Namen auf „GrabKeep" ändern.</li>
-        <li>Unten auf ⓘ tippen, „Im Share-Sheet anzeigen" einschalten. Bei „Empfängt" nur „URLs" und „Text" angehakt lassen.</li>
-        <li>Aktion „Inhalte von URL abrufen" hinzufügen. Als URL eintragen:<br><span class="addr" id="graburl"></span></li>
-        <li>In der Aktion den Pfeil aufklappen: Methode „POST", Anfragetext „JSON". Zwei Textfelder anlegen:<br>
-          <b>url</b> → Variable „Kurzbefehleingabe"<br>
-          <b>key</b> → <span class="addr" id="grabkey"></span></li>
-        <li>Aktion „In Fotoalbum sichern" hinzufügen. Fertig.</li>
-      </ol>
-      <p>Beim ersten Ausführen fragt das iPhone, ob der Kurzbefehl auf das Gerät im Netzwerk zugreifen und Fotos sichern darf – beides erlauben. Optional ein drittes Feld <b>preset</b> mit <b>720</b> oder <b>best</b>; ohne Angabe gilt 1080p.</p>
-      <p>Für den Verlauf ein Feld <b>device</b> mit dem Gerätenamen anlegen (z. B. <b>iPhone</b>, genau wie beim Anmelden); ohne Angabe steht dort „Kurzbefehl". Einen Link, den das Gerät schon geladen hat, lehnt der Kurzbefehl ab – zum erneuten Laden die Oberfläche hier benutzen.</p>
-    </div>
-  </details>
-
-  <footer id="footer"></footer>
+  <section id="p-history" role="tabpanel" aria-labelledby="t-history" hidden>
+    <div class="kopf"><select id="histdev" aria-label="Gerät"></select><span class="platz"></span><button id="histclear" type="button">Verlauf leeren</button></div>
+    <div id="histlist" class="karte"></div>
+    <button id="histmore" type="button" hidden>Mehr anzeigen</button>
+    <p class="neben" id="histnote" style="margin-top:12px"></p>
+  </section>
 </main>
+
+<div id="message" role="status" hidden><span></span></div>
+
+<dialog id="einstellungen" aria-labelledby="e-titel">
+  <h2 id="e-titel" tabindex="-1" autofocus>Einstellungen</h2>
+
+  <section>
+    <h3 id="e-thema">Aussehen</h3>
+    <div class="segment" id="thema" role="radiogroup" aria-labelledby="e-thema">
+      <label><input type="radio" name="thema" value="auto">Wie das Gerät</label>
+      <label><input type="radio" name="thema" value="hell">Hell</label>
+      <label><input type="radio" name="thema" value="dunkel">Dunkel</label>
+    </div>
+  </section>
+
+  <section class="local">
+    <h3>Speicherort</h3>
+    <p id="folder"></p>
+    <div class="reihe"><button id="pick" type="button">Anderen Ordner wählen</button><button id="openfolder" type="button">Ordner öffnen</button></div>
+  </section>
+
+  <section id="devbox">
+    <h3>Dieses Gerät</h3>
+    <p>Der Name trennt den Verlauf nach Geräten.</p>
+    <form class="feld" id="nameform2"><input type="text" id="devname3" aria-label="Name dieses Geräts" maxlength="30"><button>Speichern</button></form>
+  </section>
+
+  <section class="local" id="access">
+    <h3>iPhone und andere Geräte</h3>
+    <label class="schalter"><span>Zugriff aus dem Netzwerk erlauben<small>Geräte im selben WLAN, nur mit Passwort</small></span><input type="checkbox" role="switch" id="lan"></label>
+    <div class="feld"><input type="password" id="newpw" aria-label="Neues Passwort" autocomplete="new-password"><button id="saveaccess" type="button">Speichern</button></div>
+    <p id="accessmsg" class="fehler" role="alert"></p>
+    <div id="accessinfo" hidden>
+      <ol>
+        <li>Auf dem iPhone in Safari öffnen: <span class="adresse" id="addr"></span></li>
+        <li>Passwort eingeben.</li>
+        <li>Teilen-Symbol antippen und „Zum Home-Bildschirm“ wählen.</li>
+      </ol>
+      <p>Fragt Windows nach der Firewall, „Zugriff zulassen“ für private Netzwerke wählen. Ein aktives VPN auf dem PC kann den Zugriff blockieren, solange dort die Freigabe für das lokale Netzwerk aus ist.</p>
+    </div>
+  </section>
+
+  <section id="shortcut">
+    <details class="klapp">
+      <summary>iPhone-Kurzbefehl: Teilen, direkt in Fotos</summary>
+      <p>Einmal einrichten, danach in TikTok, Instagram oder YouTube auf „Teilen“ und „GrabKeep“ tippen. Das Video landet in den Fotos und wird hier wieder gelöscht. Klappt ein Link nicht, steht er danach unter „Nicht geklappt“.</p>
+      <ol>
+        <li>Kurzbefehle-App öffnen, „+“ antippen, oben den Namen auf „GrabKeep“ ändern.</li>
+        <li>Unten auf ⓘ tippen, „Im Share-Sheet anzeigen“ einschalten. Bei „Empfängt“ nur „URLs“ und „Text“ angehakt lassen.</li>
+        <li>Aktion „Inhalte von URL abrufen“ hinzufügen. Als URL eintragen:<br><span class="adresse" id="graburl"></span></li>
+        <li>In der Aktion den Pfeil aufklappen: Methode „POST“, Anfragetext „JSON“. Zwei Textfelder anlegen:<br>
+          <b>url</b> mit der Variable „Kurzbefehleingabe“<br>
+          <b>key</b> mit <span class="adresse" id="grabkey"></span></li>
+        <li>Aktion „In Fotoalbum sichern“ hinzufügen. Fertig.</li>
+      </ol>
+      <p>Beim ersten Ausführen fragt das iPhone, ob der Kurzbefehl auf das Gerät im Netzwerk zugreifen und Fotos sichern darf. Beides erlauben. Optional ein drittes Feld <b>preset</b> mit <b>720</b> oder <b>best</b>; ohne Angabe gilt 1080p.</p>
+      <p>Für den Verlauf ein Feld <b>device</b> mit dem Gerätenamen anlegen (z. B. <b>iPhone</b>, genau wie beim Anmelden); ohne Angabe steht dort „Kurzbefehl“. Einen Link, den das Gerät schon geladen hat, lehnt der Kurzbefehl ab. Zum erneuten Laden die Oberfläche hier benutzen.</p>
+    </details>
+  </section>
+
+  <section><p id="footer"></p></section>
+  <div class="unten"><button id="quit" class="local" type="button">GrabKeep beenden</button><button id="e-zu" type="button">Schließen</button></div>
+</dialog>
 
 <script>
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const prepared = new Map();   // job.id -> File, bereit zum Teilen
-let histItems = [], histMax = 0, histShown = 100, histFilter = null, histRev = -1, myDevice = '';
-let presetsBuilt = false, timer = null, offline = false, local = false, serverMode = false, accessTouched = false;
+const cards = new Map();      // job.id -> {sig, node, update}
+let histItems = [], histMax = 0, histShown = 100, histFilter = null, histRev = -1, failRev = -1, myDevice = '';
+let tab = 'jobs', presetsBuilt = false, timer = null, sayTimer = null, offline = false, setupShown = false;
+let local = false, serverMode = false, accessTouched = false;
 
 async function api(path, body) {
   const res = await fetch(path, body === undefined ? {} : {
@@ -228,12 +350,24 @@ async function api(path, body) {
   if (!res.ok) { const err = new Error(data.error || 'Fehler ' + res.status); err.status = res.status; throw err; }
   return data;
 }
-const say = (text, info) => { $('message').textContent = text || ''; $('message').className = info ? 'info' : ''; };
+function say(text, info, stay) {
+  clearTimeout(sayTimer);
+  $('message').hidden = !text;
+  $('message').firstElementChild.textContent = text || '';
+  $('message').className = info ? 'info' : '';
+  // Ein offener Dialog liegt über allem, die Meldung muss deshalb mit hinein.
+  const home = $('einstellungen').open ? $('einstellungen') : document.body;
+  if ($('message').parentElement !== home) home.append($('message'));
+  if (text && !stay) sayTimer = setTimeout(() => say(''), 7000);
+}
+const oops = e => say(e.message);
 
-function fmtSpeed(b) { return b ? (b > 1048576 ? (b / 1048576).toFixed(1) + ' MB/s' : Math.round(b / 1024) + ' kB/s') : ''; }
+function fmtSpeed(b) { return b ? (b > 1048576 ? (b / 1048576).toFixed(1).replace('.', ',') + ' MB/s' : Math.round(b / 1024) + ' kB/s') : ''; }
 function fmtDate(t) { return t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'früher'; }
 function fmtEta(s) { if (s == null) return ''; s = Math.round(s); return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s'; }
 
+const SHORT = { best: 'Beste', '1080': '1080p', '720': '720p', mp3: 'MP3' };
+const presetName = (id, label) => id === '1080' || id === '720' ? SHORT[id] : label;
 function buildPresets(presets) {
   const saved = localStorage.getItem('preset') || (isIOS ? '1080' : null);
   presets.forEach((p, i) => {
@@ -241,18 +375,41 @@ function buildPresets(presets) {
     input.type = 'radio'; input.name = 'preset'; input.value = p.id;
     input.checked = saved ? saved === p.id : i === 0;
     input.onchange = () => localStorage.setItem('preset', p.id);
-    label.append(input, el('span', '', p.label));
+    label.title = p.label;
+    input.setAttribute('aria-label', p.label);
+    label.append(input, SHORT[p.id] || p.label);
     $('presets').append(label);
   });
   if (!document.querySelector('input[name=preset]:checked')) document.querySelector('input[name=preset]').checked = true;
   presetsBuilt = true;
 }
 
-function btn(text, fn, cls) { const b = el('button', 'small ' + (cls || ''), text); b.onclick = fn; return b; }
-function act(job, action) { return () => api(`/api/jobs/${job.id}/${action}`, {}).then(refresh).catch(e => say(e.message)); }
+function btn(text, fn, cls) { const b = el('button', cls || '', text); b.type = 'button'; b.onclick = fn; return b; }
+function cross(label, fn) { const b = btn('', fn, 'x'); b.setAttribute('aria-label', label); b.title = label; return b; }
+function act(job, action) { return () => api(`/api/jobs/${job.id}/${action}`, {}).then(refresh).catch(oops); }
 
-// Speichern auf dem Gerät (iPhone usw.). Über https reicht das Teilen-Menü die
-// Datei direkt an „Video sichern" (Fotos) weiter; sonst normaler Download.
+// ---------- Reiter
+const TABS = ['jobs', 'failed', 'history'];
+function show(name) {
+  tab = name;
+  TABS.forEach(t => {
+    $('p-' + t).hidden = t !== name;
+    $('t-' + t).setAttribute('aria-selected', t === name);
+    $('t-' + t).tabIndex = t === name ? 0 : -1;
+  });
+  if (name === 'failed') loadFailed();
+  if (name === 'history') loadHistory();
+}
+TABS.forEach((t, i) => {
+  $('t-' + t).onclick = () => show(t);
+  $('t-' + t).onkeydown = e => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (step) { const next = TABS[(i + step + TABS.length) % TABS.length]; show(next); $('t-' + next).focus(); }
+  };
+});
+
+// ---------- Speichern auf dem Gerät (iPhone usw.). Über https reicht das Teilen-Menü
+// die Datei direkt an „Video sichern“ (Fotos) weiter; sonst normaler Download.
 function canShareFiles() { return window.isSecureContext && navigator.canShare && typeof File === 'function'; }
 function plainDownload(job) {
   const a = el('a'); a.href = `/api/jobs/${job.id}/file/0?dl=1`; a.download = job.names[0] || '';
@@ -262,83 +419,139 @@ async function saveToDevice(job, button) {
   if (!canShareFiles()) return plainDownload(job);
   let file = prepared.get(job.id);
   if (!file) {
+    const label = button.textContent;
+    const reset = () => { button.disabled = false; button.textContent = label; };
     button.disabled = true; button.textContent = 'Wird vorbereitet …';
     try {
       const res = await fetch(`/api/jobs/${job.id}/file/0`);
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Datei nicht gefunden.');
       const blob = await res.blob();
       file = new File([blob], job.names[0] || 'video.mp4', { type: blob.type || 'video/mp4' });
-    } catch (e) { say(e.message); refresh(); return; }
-    if (!navigator.canShare({ files: [file] })) { refresh(); return plainDownload(job); }
+    } catch (e) { reset(); oops(e); return; }
+    if (!navigator.canShare({ files: [file] })) { reset(); return plainDownload(job); }
     prepared.set(job.id, file);
   }
   try { await navigator.share({ files: [file] }); }
-  catch (e) { if (e.name !== 'AbortError') say('Jetzt noch einmal auf „In Fotos sichern" tippen.', true); }
+  catch (e) { if (e.name !== 'AbortError') say('Jetzt noch einmal auf „In Fotos sichern“ tippen.', true); }
   refresh();
 }
 
+// ---------- Downloads
+function picture(job) {
+  const box = el('div', 'bild', job.site || 'Noch kein Bild');
+  if (job.thumbnail) {
+    const img = el('img'); img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = job.thumbnail;
+    img.onerror = () => img.remove();
+    box.append(img);
+  }
+  return box;
+}
+function rawBox(raw) {
+  const d = el('details', 'roh');
+  d.append(el('summary', '', 'Genaue Meldung'), el('p', '', raw));
+  return d;
+}
 function renderJob(job) {
-  const card = el('div', 'card job');
-  const img = el('img', 'thumb');
-  img.alt = ''; img.referrerPolicy = 'no-referrer';
-  if (job.thumbnail) { img.src = job.thumbnail; img.onerror = () => img.removeAttribute('src'); }
-  const body = el('div', 'body');
-  const title = el('div', 'title', job.title); title.title = job.title;
+  const card = el('article', 'karte job mitbild'), body = el('div', 'innen'), actions = el('div', 'knoepfe');
+  const title = el('h2', 'titel', job.title); title.title = job.title;
   body.append(title);
-  const tags = [job.site, job.preset_label].filter(Boolean).join(' · ');
-  const actions = el('div', 'actions');
-  const remove = () => { const b = btn('✕', act(job, 'remove'), 'quiet'); b.setAttribute('aria-label', 'Aus Liste entfernen'); return b; };
+  const tags = [job.site, presetName(job.preset, job.preset_label)].filter(Boolean).join(' · ');
+  const line = (cls, text) => { const p = el('p', 'stand ' + cls); const s = el('span', '', text); p.append(s); body.append(p); return s; };
+  const remove = () => cross('Aus der Liste entfernen', () => { prepared.delete(job.id); act(job, 'remove')(); });
+  let update = null;
 
   if (job.status === 'queued') {
-    body.append(el('div', 'meta', 'Wartet … · ' + tags));
+    line('', 'Wartet · ' + tags);
     actions.append(btn('Abbrechen', act(job, 'cancel')));
   } else if (job.status === 'running') {
-    const bar = el('div', 'bar' + (job.percent ? '' : ' wait')); const fill = el('i');
-    fill.style.width = job.percent + '%'; bar.append(fill); body.append(bar);
-    const parts = [job.detail, job.percent ? job.percent.toFixed(0) + ' %' : '', fmtSpeed(job.speed), job.eta != null ? 'noch ' + fmtEta(job.eta) : ''];
-    body.append(el('div', 'meta', parts.filter(Boolean).join(' · ') || tags));
+    const text = line('blau', ''), wait = el('div', 'wartet'), bar = el('progress');
+    bar.max = 100; bar.setAttribute('aria-label', 'Fortschritt');
+    body.append(wait, bar);
+    update = j => {
+      wait.hidden = !!j.percent; bar.hidden = !j.percent; bar.value = j.percent;
+      text.textContent = [j.detail, j.percent ? j.percent.toFixed(0) + ' %' : '', fmtSpeed(j.speed), j.eta != null ? 'noch ' + fmtEta(j.eta) : ''].filter(Boolean).join(' · ') || tags;
+    };
+    update(job);
     actions.append(btn('Abbrechen', act(job, 'cancel')));
   } else if (job.status === 'confirm' && job.dup) {
-    body.append(el('div', 'meta warn', `Schon am ${fmtDate(job.dup.time)} geladen (${job.dup.device}). Trotzdem laden?`));
-    actions.append(btn('Trotzdem laden', act(job, 'confirm')), btn('Verwerfen', act(job, 'remove'), 'quiet'));
+    line('gelb', `Schon am ${fmtDate(job.dup.time)} geladen (${job.dup.device}). Trotzdem laden?`);
+    actions.append(btn('Trotzdem laden', act(job, 'confirm'), 'blau'), btn('Verwerfen', act(job, 'remove')));
   } else if (job.status === 'confirm') {
-    const n = job.count ? job.count + ' Videos' : 'mehrere Videos';
-    body.append(el('div', 'meta warn', `Dieser Link ist eine Playlist oder ein Kanal (${n}). Alles herunterladen?`));
-    actions.append(btn('Alles laden', act(job, 'confirm')), btn('Verwerfen', act(job, 'remove'), 'quiet'));
+    line('gelb', `Dieser Link ist eine Playlist oder ein Kanal (${job.count ? job.count + ' Videos' : 'mehrere Videos'}). Alles laden?`);
+    actions.append(btn('Alles laden', act(job, 'confirm'), 'blau'), btn('Verwerfen', act(job, 'remove')));
   } else if (job.status === 'done') {
     const n = job.names.length;
-    let text = 'Fertig · ' + (n > 1 ? n + ' Dateien · ' : '') + tags;
-    if (job.failed) text += ` · ${job.failed} fehlgeschlagen`;
-    body.append(el('div', 'meta ' + (job.failed ? 'warn' : 'ok'), text));
+    line(job.failed ? 'gelb' : 'ok', ['Fertig', n > 1 ? n + ' Dateien' : '', job.failed ? job.failed + ' nicht geklappt' : '', tags].filter(Boolean).join(' · '));
     if (local) {
-      actions.append(btn(n > 1 ? 'Ordner öffnen' : 'Abspielen', act(job, 'open')));
+      actions.append(btn(n > 1 ? 'Ordner öffnen' : 'Abspielen', act(job, 'open'), 'blau'));
       if (n === 1) actions.append(btn('Im Ordner zeigen', act(job, 'folder')));
     } else if (n === 1) {
-      const label = !canShareFiles() ? 'Speichern' : prepared.has(job.id) ? 'In Fotos sichern' : 'Aufs Gerät holen';
-      const save = btn(label, () => saveToDevice(job, save), prepared.has(job.id) ? 'primary' : '');
-      actions.append(save);
-      actions.append(btn('Löschen', () => { if (confirm(serverMode ? 'Datei auf dem Server löschen?' : 'Datei auf dem PC löschen?')) { prepared.delete(job.id); act(job, 'delete')(); } }, 'quiet'));
+      const ready = prepared.has(job.id);
+      const save = btn(!canShareFiles() ? 'Speichern' : ready ? 'In Fotos sichern' : 'Aufs Gerät holen', () => saveToDevice(job, save), ready ? 'haupt' : 'blau');
+      actions.append(save, btn('Löschen', () => { if (confirm(serverMode ? 'Datei auf dem Server löschen?' : 'Datei auf dem PC löschen?')) { prepared.delete(job.id); act(job, 'delete')(); } }));
     } else {
-      job.names.forEach((name, i) => { const a = el('a', 'meta', (i + 1) + '. ' + name); a.href = `/api/jobs/${job.id}/file/${i}?dl=1`; a.download = name; body.append(a); });
+      const list = el('div', 'dateien');
+      job.names.forEach((name, i) => { const a = el('a', '', (i + 1) + '. ' + name); a.href = `/api/jobs/${job.id}/file/${i}?dl=1`; a.download = name; list.append(a); });
+      body.append(list);
     }
     actions.append(remove());
   } else {
     const canceled = job.status === 'canceled';
-    body.append(el('div', 'meta ' + (canceled ? '' : 'bad'), canceled ? 'Abgebrochen' : job.error || 'Fehler'));
-    actions.append(btn('Nochmal', act(job, 'retry')), remove());
+    line(canceled ? '' : 'rot', canceled ? 'Abgebrochen' : job.error || 'Fehler');
+    if (!canceled && job.raw && job.raw !== job.error) body.append(rawBox(job.raw));
+    actions.append(btn('Nochmal', act(job, 'retry'), 'blau'), remove());
   }
-  card.append(img, body, actions);
+  body.append(actions);
+  card.append(picture(job), body);
+  return { node: card, update };
+}
+function empty(title, text) { const d = el('div', 'karte leer'); d.style.gridColumn = '1 / -1'; d.append(el('h2', '', title), el('p', 'neben', text)); return d; }
+
+// Karten nur neu bauen, wenn sich wirklich etwas geändert hat. Sonst gingen
+// Klicks, Tastatur-Fokus und aufgeklappte Meldungen alle paar Sekunden verloren.
+function renderJobs(list) {
+  const seen = new Set();
+  const nodes = list.map(job => {
+    seen.add(job.id);
+    const { percent, speed, eta, detail, ...fixed } = job;
+    const sig = JSON.stringify([fixed, local, prepared.has(job.id)]);
+    let card = cards.get(job.id);
+    if (!card || card.sig !== sig) { card = { sig, ...renderJob(job) }; cards.set(job.id, card); }
+    else if (card.update) card.update(job);
+    return card.node;
+  });
+  for (const id of cards.keys()) if (!seen.has(id)) { cards.delete(id); prepared.delete(id); }
+  const box = $('jobs');
+  if (!nodes.length) { if (!box.querySelector('.leer')) box.replaceChildren(empty('Noch keine Downloads', 'Link oben einfügen und loslegen.')); }
+  else if (nodes.length !== box.children.length || nodes.some((n, i) => box.children[i] !== n)) box.replaceChildren(...nodes);
+  const active = list.filter(j => ['queued', 'running', 'confirm'].includes(j.status)).length;
+  $('jobshead').hidden = !list.length;
+  $('clear').hidden = active === list.length;
+  $('jobsnote').textContent = active ? `${active} ${active === 1 ? 'läuft oder wartet' : 'laufen oder warten'}` : 'Alles erledigt';
+}
+
+// ---------- Nicht geklappt
+async function loadFailed() {
+  try {
+    const { items } = await api('/api/failed');
+    $('failhead').hidden = !items.length;
+    $('failed').replaceChildren(...(items.length ? items.map(renderFailed) : [empty('Alles hat geklappt', 'Links, bei denen etwas schiefgeht, sammelt GrabKeep hier. Auch die vom iPhone-Kurzbefehl.')]));
+  } catch (e) { oops(e); }
+}
+function renderFailed(f) {
+  const card = el('article', 'karte job'), body = el('div', 'innen'), actions = el('div', 'knoepfe');
+  const title = el('h2', 'titel', f.title || f.url); title.title = f.url;
+  const why = el('p', 'stand rot'); why.append(el('span', '', f.error));
+  body.append(title, why, el('p', 'neben', [fmtDate(f.time), f.device, f.site, presetName(f.preset, f.preset_label), f.tries > 1 ? f.tries + ' Versuche' : ''].filter(Boolean).join(' · ')));
+  if (f.raw && f.raw !== f.error) body.append(rawBox(f.raw));
+  const open = el('a', 'knopf', 'Link öffnen'); open.href = f.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
+  actions.append(btn('Nochmal', () => retryFailed({ id: f.id }), 'blau'), open, cross('Eintrag entfernen', () => api('/api/failed/delete', { id: f.id }).then(refresh).catch(oops)));
+  body.append(actions); card.append(body);
   return card;
 }
+function retryFailed(what) { return api('/api/failed/retry', what).then(() => { show('jobs'); refresh(); }).catch(oops); }
 
-function renderAccess(s) {
-  if (accessTouched) return;
-  $('lan').checked = s.lan;
-  $('newpw').placeholder = s.has_pw ? 'Neues Passwort (leer lassen = unverändert)' : 'Passwort festlegen (mind. 6 Zeichen)';
-  $('accessinfo').hidden = !s.lan;
-  $('addr').textContent = s.addresses.length ? s.addresses.join('  oder  ') : 'keine Netzwerkadresse gefunden';
-}
-
+// ---------- Verlauf
 async function loadHistory() {
   try {
     const h = await api('/api/history');
@@ -349,26 +562,34 @@ async function loadHistory() {
     $('histdev').replaceChildren(...options.map(([value, text]) => { const o = el('option', '', text); o.value = value; return o; }));
     $('histdev').value = histFilter;
     renderHistory();
-  } catch (e) { $('histnote').textContent = e.message; }
+  } catch (e) { oops(e); }
 }
 function renderHistory() {
   const items = histItems.filter(e => !histFilter || e.device === histFilter);
   const rows = items.slice(0, histShown).map(e => {
-    const row = el('div', 'hrow'), body = el('div', 'body');
-    const a = el('a', 'title', e.title || e.url);
-    a.href = e.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = e.url;
-    body.append(a, el('div', 'meta', [fmtDate(e.time), e.device, e.site, e.preset].filter(Boolean).join(' · ')));
-    const x = btn('✕', () => api('/api/history/delete', { id: e.id }).then(loadHistory).catch(err => say(err.message)), 'quiet');
-    x.setAttribute('aria-label', 'Aus dem Verlauf entfernen');
-    row.append(body, x);
+    const row = el('div', 'zeile'), body = el('div');
+    const a = el('a', '', e.title || e.url);
+    a.href = e.url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.title = e.title || e.url;
+    body.append(a, el('p', 'neben', [fmtDate(e.time), e.device, e.site, (e.preset || '').replace(/ \(.*\)$/, '')].filter(Boolean).join(' · ')));
+    row.append(body, cross('Aus dem Verlauf entfernen', () => api('/api/history/delete', { id: e.id }).then(loadHistory).catch(oops)));
     return row;
   });
-  $('histlist').replaceChildren(...(rows.length ? rows : [el('div', 'empty', 'Noch nichts im Verlauf.')]));
+  if (!rows.length) { const d = el('div', 'leer'); d.append(el('h2', '', 'Noch nichts im Verlauf'), el('p', 'neben', 'Fertige Downloads merkt sich GrabKeep hier.')); rows.push(d); }
+  $('histlist').replaceChildren(...rows);
   $('histmore').hidden = items.length <= histShown;
   $('histclear').hidden = !items.length;
   $('histnote').textContent = `Gemerkt werden nur Titel und Link, höchstens ${histMax} Einträge. Ältere fallen von selbst heraus.`;
 }
 
+function renderAccess(s) {
+  if (accessTouched) return;
+  $('lan').checked = s.lan;
+  $('newpw').placeholder = s.has_pw ? 'Neues Passwort (leer = unverändert)' : 'Passwort (mind. 6 Zeichen)';
+  $('accessinfo').hidden = !s.lan;
+  $('addr').textContent = s.addresses.length ? s.addresses.join('  oder  ') : 'keine Netzwerkadresse gefunden';
+}
+
+// ---------- Stand abfragen
 async function refresh() {
   clearTimeout(timer);
   let delay = 3000;
@@ -380,25 +601,27 @@ async function refresh() {
     $('shortcut').hidden = local && !s.lan;
     $('login').hidden = true; $('app').hidden = false;
     $('namecard').hidden = local || !!s.device;
-    if (s.history_rev !== histRev) { histRev = s.history_rev; if ($('history').open) loadHistory(); }
+    $('devbox').hidden = local;
+    if (document.activeElement !== $('devname3') && !$('einstellungen').open) $('devname3').value = s.device || '';
+    if (s.history_rev !== histRev) { histRev = s.history_rev; if (tab === 'history') loadHistory(); }
+    if (s.failed_rev !== failRev) { failRev = s.failed_rev; if (tab === 'failed') loadFailed(); }
+    $('failcount').hidden = !s.failed_count; $('failcount').textContent = s.failed_count;
     document.querySelectorAll('.local').forEach(e => e.hidden = !local);
     if (!presetsBuilt) buildPresets(s.presets);
-    if (local) { $('folder').textContent = s.folder; $('folder').title = s.folder; renderAccess(s); }
-    if (s.setup) say(s.setup, true); else if ($('message').className === 'info' && /geladen/.test($('message').textContent)) say('');
+    if (local) { $('folder').textContent = s.folder; renderAccess(s); }
+    if (s.setup) { setupShown = true; say(s.setup, true, true); } else if (setupShown) { setupShown = false; say(''); }
     const notes = ['GrabKeep ' + s.version, 'yt-dlp ' + s.ytdlp];
     if (s.keep_hours) notes.push('Dateien werden nach ' + s.keep_hours + ' Stunden vom Server gelöscht');
     if (s.ytdlp_update) notes.push('Update ' + s.ytdlp_update + ' wird beim nächsten Start aktiv');
-    if (!s.ffmpeg) notes.push('ffmpeg fehlt – Internet prüfen und GrabKeep neu starten');
+    if (!s.ffmpeg) notes.push('ffmpeg fehlt, bitte Internet prüfen und GrabKeep neu starten');
     $('footer').textContent = notes.join(' · ');
-    const busy = document.activeElement && document.activeElement.disabled;
-    if (!busy) $('jobs').replaceChildren(...(s.jobs.length ? s.jobs.map(renderJob) : [el('div', 'empty', 'Noch keine Downloads. Link oben einfügen und loslegen.')]));
+    renderJobs(s.jobs);
     if (s.setup || s.jobs.some(j => j.status === 'queued' || j.status === 'running')) delay = 800;
   } catch (e) {
-    if (e.status === 401) { $('app').hidden = true; $('login').hidden = false; return; }
-    if (e.status === 403) { document.body.replaceChildren(el('div', 'empty', 'Der Zugriff aus dem Netzwerk ist ausgeschaltet. Er lässt sich am PC in GrabKeep unter „iPhone und andere Geräte" einschalten.')); return; }
-    offline = true;
-    $('login').hidden = true; $('app').hidden = false;
-    say('GrabKeep ist nicht erreichbar. Läuft das Programm noch?');
+    if (e.status === 401) { $('einstellungen').close(); $('app').hidden = true; $('login').hidden = false; return; }
+    if (e.status === 403) { document.body.replaceChildren(empty('Kein Zugriff', 'Der Zugriff aus dem Netzwerk ist ausgeschaltet. Er lässt sich am PC in den Einstellungen von GrabKeep unter „iPhone und andere Geräte“ einschalten.')); return; }
+    if (!e.status) { offline = true; say('GrabKeep ist nicht erreichbar. Läuft das Programm noch?', false, true); } else oops(e);
+    if ($('login').hidden) $('app').hidden = false;
   }
   timer = setTimeout(refresh, delay);
 }
@@ -406,29 +629,53 @@ async function refresh() {
 async function start() {
   say('');
   const preset = document.querySelector('input[name=preset]:checked');
+  $('go').disabled = true;
   try {
     await api('/api/download', { urls: $('urls').value, preset: preset && preset.value, playlist: $('playlist').checked });
     $('urls').value = '';
+    show('jobs');
     refresh();
-  } catch (e) { say(e.message); }
+  } catch (e) { oops(e); }
+  $('go').disabled = false;
 }
 
 $('go').onclick = start;
 $('urls').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || !$('urls').value.includes('\n')) && !e.shiftKey) { e.preventDefault(); start(); } });
+// Die Zwischenablage gibt der Browser nur über https oder am eigenen PC frei.
+$('paste').hidden = !(navigator.clipboard && navigator.clipboard.readText);
 $('paste').onclick = async () => {
   try {
     const text = (await navigator.clipboard.readText()).trim();
     if (text) { const box = $('urls'); box.value = (box.value.trim() ? box.value.trim() + '\n' : '') + text; }
-  } catch { say('Bitte den Link direkt ins Feld einfügen (lange drücken → Einsetzen).', true); $('urls').focus(); }
+  } catch { say('Bitte den Link direkt ins Feld einfügen (lange drücken, dann „Einsetzen“).', true); $('urls').focus(); }
 };
-$('pick').onclick = () => api('/api/folder', {}).then(refresh).catch(e => say(e.message));
-$('openfolder').onclick = () => api('/api/open-folder', {}).catch(e => say(e.message));
-$('clear').onclick = () => api('/api/clear', {}).then(refresh).catch(e => say(e.message));
+$('clear').onclick = () => api('/api/clear', {}).then(refresh).catch(oops);
+$('failall').onclick = () => retryFailed({ all: true });
+$('failclear').onclick = () => { if (confirm('Alle Links unter „Nicht geklappt“ entfernen?')) api('/api/failed/delete', { all: true }).then(refresh).catch(oops); };
+$('histdev').onchange = () => { histFilter = $('histdev').value; histShown = 100; renderHistory(); };
+$('histmore').onclick = () => { histShown += 100; renderHistory(); };
+$('histclear').onclick = () => {
+  if (!confirm(histFilter ? `Verlauf von „${histFilter}“ leeren?` : 'Verlauf aller Geräte leeren?')) return;
+  api('/api/history/delete', { all: true, device: histFilter || null }).then(loadHistory).catch(oops);
+};
+
+// ---------- Einstellungen
+$('einstellen').onclick = () => { $('einstellungen').showModal(); };
+$('e-zu').onclick = () => $('einstellungen').close();
+$('einstellungen').addEventListener('close', () => { document.body.append($('message')); accessTouched = false; $('newpw').value = ''; $('accessmsg').textContent = ''; });
+$('einstellungen').onclick = e => { if (e.target === $('einstellungen')) $('einstellungen').close(); };
+document.querySelectorAll('input[name=thema]').forEach(i => {
+  i.checked = i.value === (localStorage.getItem('thema') || 'auto');
+  i.onchange = () => { localStorage.setItem('thema', i.value); setTheme(); };
+});
+$('pick').onclick = () => api('/api/folder', {}).then(refresh).catch(oops);
+$('openfolder').onclick = () => api('/api/open-folder', {}).catch(oops);
 $('quit').onclick = async () => {
   if (!confirm('GrabKeep beenden? Laufende Downloads werden abgebrochen.')) return;
   await api('/api/quit', {}).catch(() => {});
   clearTimeout(timer);
-  $('app').replaceChildren(el('div', 'empty', 'GrabKeep wurde beendet. Dieses Fenster kann geschlossen werden.'));
+  $('einstellungen').close();
+  $('app').replaceChildren(empty('GrabKeep wurde beendet', 'Dieses Fenster kann geschlossen werden.'));
 };
 $('lan').onchange = $('newpw').oninput = () => { accessTouched = true; };
 $('saveaccess').onclick = async () => {
@@ -445,14 +692,13 @@ $('loginform').onsubmit = async e => {
   catch (err) { $('loginmsg').textContent = err.message; }
 };
 $('devname').value = isIOS ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Handy' : 'PC';
-$('savename').onclick = () => api('/api/device', { name: $('devname2').value }).then(() => { histFilter = null; refresh(); }).catch(e => say(e.message));
-$('history').addEventListener('toggle', () => { if ($('history').open) loadHistory(); });
-$('histdev').onchange = () => { histFilter = $('histdev').value; histShown = 100; renderHistory(); };
-$('histmore').onclick = () => { histShown += 100; renderHistory(); };
-$('histclear').onclick = () => {
-  if (!confirm(histFilter ? `Verlauf von „${histFilter}" leeren?` : 'Verlauf aller Geräte leeren?')) return;
-  api('/api/history/delete', { all: true, device: histFilter || null }).then(loadHistory).catch(e => say(e.message));
+const saveName = id => e => {
+  e.preventDefault();
+  api('/api/device', { name: $(id).value }).then(() => { histFilter = null; say('Name gespeichert.', true); refresh(); }).catch(oops);
 };
+$('nameform').onsubmit = saveName('devname2');
+$('nameform2').onsubmit = saveName('devname3');
+show('jobs');
 refresh();
 </script>
 </body>

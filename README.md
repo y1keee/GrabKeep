@@ -20,13 +20,15 @@ Python wird nicht gebraucht. Beim ersten Start lädt GrabKeep ffmpeg und (falls 
 - Warteschlange mit Fortschritt, Geschwindigkeit und Restzeit
 - Playlists und Kanäle: GrabKeep fragt nach, bevor es alles lädt
 - Fertige Dateien abspielen oder im Ordner anzeigen, Verlauf der letzten Downloads
+- „Nicht geklappt“ sammelt gescheiterte Links zum späteren Nachholen
+- Helles und dunkles Design
 - Zielordner frei wählbar (Standard: `Downloads\GrabKeep`)
 
 ## iPhone und andere Geräte
 
 Der PC lädt das Video, das iPhone holt es danach ab.
 
-1. Am PC in GrabKeep unten „iPhone und andere Geräte" aufklappen, Zugriff erlauben und ein Passwort festlegen. Fragt die Windows-Firewall nach, „Zugriff zulassen" für private Netzwerke wählen.
+1. Am PC in GrabKeep die Einstellungen öffnen, unter „iPhone und andere Geräte“ den Zugriff erlauben und ein Passwort festlegen. Fragt die Windows-Firewall nach, „Zugriff zulassen" für private Netzwerke wählen.
 2. Auf dem iPhone in Safari die angezeigte Adresse öffnen (z. B. `http://192.168.2.10:8765`) und das Passwort eingeben.
 3. Teilen-Symbol → „Zum Home-Bildschirm". GrabKeep erscheint als eigene App.
 
@@ -56,7 +58,7 @@ Im Server-Modus braucht jeder Zugriff das Passwort. GrabKeep und yt-dlp aktualis
 
 Der bequemste Weg am iPhone: in TikTok, Instagram oder YouTube auf „Teilen" → „GrabKeep" tippen, kurz warten, das Video liegt in den Fotos. GrabKeep löscht die Datei danach bei sich wieder.
 
-Die Einrichtung steht mit Adresse und persönlichem Schlüssel in der GrabKeep-Oberfläche unter „iPhone-Kurzbefehl". Kurzfassung:
+Die Einrichtung steht mit Adresse und persönlichem Schlüssel in den Einstellungen von GrabKeep unter „iPhone-Kurzbefehl". Kurzfassung:
 
 1. Kurzbefehle-App → „+" → Name „GrabKeep", unter ⓘ „Im Share-Sheet anzeigen" einschalten.
 2. Aktion „Inhalte von URL abrufen": URL `http://<adresse>:8765/api/grab`, Methode POST, Anfragetext JSON mit den Feldern `url` (Variable „Kurzbefehleingabe") und `key` (der Schlüssel aus der Oberfläche).
@@ -71,6 +73,14 @@ GrabKeep merkt sich Titel und Link jedes fertigen Downloads, getrennt nach Gerä
 - **Gerätename:** Beim Anmelden gibt man dem Gerät einen Namen (z. B. „iPhone"). Im Kurzbefehl setzt ein Feld `device` denselben Namen; ohne Angabe heißt das Gerät dort „Kurzbefehl".
 - **Doppelte Downloads:** Hat dasselbe Gerät einen Link schon geladen, fragt die Oberfläche nach („Trotzdem laden"). Der Kurzbefehl bricht in dem Fall ab; mit dem Feld `force` = `true` lädt er trotzdem. Andere Geräte dürfen denselben Link ohne Nachfrage laden.
 - **Aufräumen:** Unter „Verlauf" lassen sich einzelne Einträge, ein Gerät oder alles löschen.
+
+## Nicht geklappt
+
+Scheitert ein Download, bleibt der Link im Reiter „Nicht geklappt“ stehen, auch wenn er vom iPhone-Kurzbefehl kam. Dort stehen der Grund, die genaue Meldung von yt-dlp, das Gerät und die Zahl der Versuche.
+
+- **Nochmal:** startet den Link neu, einzeln oder alle zusammen. Klappt er, verschwindet er aus der Liste.
+- **Bot-Schutz:** Manche Seiten halten GrabKeep zeitweise für einen Bot. Das Video ist dann oft normal öffentlich und lässt sich später laden.
+- Höchstens 500 Links; ältere fallen von selbst heraus.
 
 ## Sicherheit
 
@@ -93,4 +103,4 @@ Lade nur Inhalte herunter, an denen du die Rechte hast oder deren Download erlau
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE).
+MIT, siehe [LICENSE](LICENSE). Die Schrift [Figtree](https://github.com/erikdkennedy/figtree) steht unter der SIL Open Font License, siehe [static/figtree-OFL.txt](static/figtree-OFL.txt).
