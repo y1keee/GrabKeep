@@ -6,6 +6,7 @@ set -euo pipefail
 REPO="https://github.com/y1keee/GrabKeep"
 APP=/opt/grabkeep
 DATA=/var/lib/grabkeep
+BROWSER=/opt/grabkeep-browser   # Chromium zum Anmelden bei TikTok & Co.
 
 [ "$(id -u)" = 0 ] || { echo "Bitte als root ausführen."; exit 1; }
 
@@ -22,6 +23,14 @@ else
 fi
 [ -x "$APP/.venv/bin/python" ] || python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install -q --disable-pip-version-check -U -r "$APP/requirements-server.txt"
+
+if [ "${GRABKEEP_BROWSER:-1}" = 1 ]; then
+    echo "==> Browser zum Anmelden einrichten (rund 500 MB, dauert etwas)"
+    if ! { "$APP/.venv/bin/pip" install -q --disable-pip-version-check -r "$APP/requirements-browser.txt" &&
+           PLAYWRIGHT_BROWSERS_PATH="$BROWSER" "$APP/.venv/bin/python" -m playwright install --with-deps --only-shell chromium >/dev/null; }; then
+        echo "    Hat nicht geklappt. GrabKeep läuft trotzdem, Anmelden geht dann per Cookie-Datei."
+    fi
+fi
 
 echo "==> Benutzer und Datenordner anlegen"
 id grabkeep >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin grabkeep
@@ -45,6 +54,7 @@ User=grabkeep
 Environment=GRABKEEP_SERVER=1
 Environment=GRABKEEP_DATA=$DATA
 Environment=PYTHONUNBUFFERED=1
+Environment=PLAYWRIGHT_BROWSERS_PATH=$BROWSER
 ExecStart=$APP/.venv/bin/python $APP/app.py
 Restart=always
 RestartSec=5
@@ -65,6 +75,9 @@ Description=GrabKeep und yt-dlp aktualisieren
 Type=oneshot
 ExecStart=/usr/bin/git -C $APP pull -q --ff-only
 ExecStart=$APP/.venv/bin/pip install -q --disable-pip-version-check -U -r $APP/requirements-server.txt
+# Nur wenn der Anmelde-Browser eingerichtet ist; ein Fehler hier stört das Update nicht.
+Environment=PLAYWRIGHT_BROWSERS_PATH=$BROWSER
+ExecStart=-/bin/sh -c '[ ! -d $BROWSER ] || { $APP/.venv/bin/pip install -q --disable-pip-version-check -r $APP/requirements-browser.txt && $APP/.venv/bin/python -m playwright install --only-shell chromium >/dev/null; }'
 ExecStart=/usr/bin/systemctl restart grabkeep.service
 EOF
 

@@ -150,6 +150,23 @@ details.roh { font-size: 13px; }
 details.roh summary { min-height: 36px; padding: 8px 0; cursor: pointer; font-weight: 600; color: var(--mut); border-radius: 6px; }
 details.roh p { overflow-wrap: anywhere; color: var(--mut); background: var(--in); border-radius: var(--r-k); padding: 10px 12px; max-height: 160px; overflow-y: auto; white-space: pre-wrap; user-select: text; }
 
+/* Anmelden */
+#logins { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--abstand); }
+.seite { display: flex; flex-direction: column; gap: 14px; }
+.seite > div:first-child { display: flex; gap: 12px; align-items: center; }
+.seite > div:first-child > div:last-child { min-width: 0; }
+.seite p { overflow-wrap: anywhere; }
+.kuerzel { flex: none; width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--acct) 18%, transparent); color: var(--acct); font-weight: 700; font-size: 17px; }
+.seite .stand { flex: none; }
+.seite .knoepfe { margin-top: auto; }
+#anmelden { width: min(980px, calc(100vw - 28px)); }
+#anmelden.schmal { width: min(640px, calc(100vw - 28px)); }
+#b-bild { position: relative; background: var(--in); border-radius: var(--r-k); overflow: hidden; margin: 14px auto 0; touch-action: none; cursor: pointer; }
+#b-bild img { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
+#b-bild:focus-visible { outline: 0; box-shadow: var(--fokus); }
+#b-warten { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 20px; color: var(--mut); }
+#anmelden .hinweis { margin-top: 10px; }
+
 /* Meldung unten */
 #message { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom)); width: max-content; max-width: min(620px, calc(100vw - 28px)); display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--card); border-radius: var(--r-k); box-shadow: var(--schatten-3); font-size: 14px; }
 #message::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--rot); }
@@ -184,7 +201,10 @@ details.klapp summary { min-height: 44px; padding: 11px 0; cursor: pointer; font
   .karte { padding: 14px; }
   #presets { width: 100%; }
   #presets label { padding: 0 6px; font-size: 13px; }
+  #reiter { display: grid; grid-template-columns: 1fr 1fr; }
   #reiter button { padding: 0 8px; font-size: 14px; gap: 6px; }
+  #logins { grid-template-columns: minmax(0, 1fr); }
+  #anmelden { padding: 14px; }
   .eingabe .platz { display: none; }
   #go, #paste { flex: 1; }
   #plzeile { width: 100%; }
@@ -249,6 +269,7 @@ details.klapp summary { min-height: 44px; padding: 11px 0; cursor: pointer; font
     <button type="button" role="tab" id="t-jobs" aria-controls="p-jobs">Downloads</button>
     <button type="button" role="tab" id="t-failed" aria-controls="p-failed">Nicht geklappt<span class="zahl" id="failcount" hidden></span></button>
     <button type="button" role="tab" id="t-history" aria-controls="p-history">Verlauf</button>
+    <button type="button" role="tab" id="t-logins" aria-controls="p-logins">Anmelden</button>
   </div>
 
   <section id="p-jobs" role="tabpanel" aria-labelledby="t-jobs">
@@ -266,6 +287,11 @@ details.klapp summary { min-height: 44px; padding: 11px 0; cursor: pointer; font
     <div id="histlist" class="karte"></div>
     <button id="histmore" type="button" hidden>Mehr anzeigen</button>
     <p class="neben" id="histnote" style="margin-top:12px"></p>
+  </section>
+
+  <section id="p-logins" role="tabpanel" aria-labelledby="t-logins" hidden>
+    <div class="kopf"><p class="neben">Für Videos, die eine Seite nur angemeldet zeigt. Nimm am besten ein Zweitkonto, Seiten können Konten fürs automatische Laden sperren.</p></div>
+    <div id="logins"></div>
   </section>
 </main>
 
@@ -332,13 +358,39 @@ details.klapp summary { min-height: 44px; padding: 11px 0; cursor: pointer; font
   <div class="unten"><button id="quit" class="local" type="button">GrabKeep beenden</button><button id="e-zu" type="button">Schließen</button></div>
 </dialog>
 
+<dialog id="anmelden" aria-labelledby="a-titel">
+  <h2 id="a-titel" tabindex="-1" autofocus></h2>
+  <div id="a-browser">
+    <p class="neben" id="b-text"></p>
+    <div id="b-bild" tabindex="0" role="application" aria-label="Browser auf dem Server"><img id="b-img" alt="" draggable="false" hidden><p id="b-warten"></p></div>
+    <form class="feld" id="b-form"><input type="text" id="b-eingabe" placeholder="Text für das angetippte Feld" aria-label="Text für das angetippte Feld" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"><button>Eintippen</button></form>
+    <div class="reihe">
+      <button type="button" data-taste="Enter">Enter</button><button type="button" data-taste="Backspace">Löschen</button><button type="button" id="b-zurueck">Zurück</button>
+      <span class="platz"></span>
+      <button type="button" id="b-fertig">Ich bin angemeldet</button>
+    </div>
+    <p class="fehler" id="b-fehler" role="alert"></p>
+  </div>
+  <div id="a-datei" hidden>
+    <ol>
+      <li>Am PC ein <b>privates Fenster</b> öffnen und dich bei <span id="d-seite"></span> mit dem Zweitkonto anmelden.</li>
+      <li>Mit einer Browser-Erweiterung die Cookies dieser Seite exportieren. Firefox: <b>cookies.txt</b>, Chrome: <b>Get cookies.txt LOCALLY</b>. Die Erweiterung muss in privaten Fenstern erlaubt sein.</li>
+      <li>Die Datei hier auswählen. Das private Fenster danach schließen, aber <b>nicht abmelden</b>, sonst gilt die Datei nicht mehr.</li>
+    </ol>
+    <div class="reihe"><button class="haupt" type="button" id="d-waehlen">Cookie-Datei auswählen</button><input type="file" id="d-datei" accept=".txt,.json,text/plain,application/json" hidden></div>
+    <p class="neben hinweis">Die Datei ist so viel wert wie ein Passwort. Schick sie niemandem und lösch sie danach am PC. GrabKeep behält nur die Cookies dieser Seite und zeigt sie nie wieder an.</p>
+    <p class="fehler" id="d-fehler" role="alert"></p>
+  </div>
+  <div class="unten" style="margin-top:16px"><button type="button" id="a-wechsel"></button><span class="platz"></span><button type="button" id="a-zu">Abbrechen</button></div>
+</dialog>
+
 <script>
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const prepared = new Map();   // job.id -> File, bereit zum Teilen
 const cards = new Map();      // job.id -> {sig, node, update}
-let histItems = [], histMax = 0, histShown = 100, histFilter = null, histRev = -1, failRev = -1, myDevice = '';
+let histItems = [], histMax = 0, histShown = 100, histFilter = null, histRev = -1, failRev = -1, loginRev = -1, myDevice = '';
 let tab = 'jobs', presetsBuilt = false, timer = null, sayTimer = null, offline = false, setupShown = false;
 let local = false, serverMode = false, accessTouched = false;
 
@@ -356,7 +408,7 @@ function say(text, info, stay) {
   $('message').firstElementChild.textContent = text || '';
   $('message').className = info ? 'info' : '';
   // Ein offener Dialog liegt über allem, die Meldung muss deshalb mit hinein.
-  const home = $('einstellungen').open ? $('einstellungen') : document.body;
+  const home = document.querySelector('dialog[open]') || document.body;
   if ($('message').parentElement !== home) home.append($('message'));
   if (text && !stay) sayTimer = setTimeout(() => say(''), 7000);
 }
@@ -389,7 +441,7 @@ function cross(label, fn) { const b = btn('', fn, 'x'); b.setAttribute('aria-lab
 function act(job, action) { return () => api(`/api/jobs/${job.id}/${action}`, {}).then(refresh).catch(oops); }
 
 // ---------- Reiter
-const TABS = ['jobs', 'failed', 'history'];
+const TABS = ['jobs', 'failed', 'history', 'logins'];
 function show(name) {
   tab = name;
   TABS.forEach(t => {
@@ -399,6 +451,7 @@ function show(name) {
   });
   if (name === 'failed') loadFailed();
   if (name === 'history') loadHistory();
+  if (name === 'logins') loadLogins();
 }
 TABS.forEach((t, i) => {
   $('t-' + t).onclick = () => show(t);
@@ -499,7 +552,8 @@ function renderJob(job) {
     const canceled = job.status === 'canceled';
     line(canceled ? '' : 'rot', canceled ? 'Abgebrochen' : job.error || 'Fehler');
     if (!canceled && job.raw && job.raw !== job.error) body.append(rawBox(job.raw));
-    actions.append(btn('Nochmal', act(job, 'retry'), 'blau'), remove());
+    if (job.login) actions.append(loginBtn(job.login));
+    actions.append(btn('Nochmal', act(job, 'retry'), job.login ? '' : 'blau'), remove());
   }
   body.append(actions);
   card.append(picture(job), body);
@@ -545,11 +599,134 @@ function renderFailed(f) {
   body.append(title, why, el('p', 'neben', [fmtDate(f.time), f.device, f.site, presetName(f.preset, f.preset_label), f.tries > 1 ? f.tries + ' Versuche' : ''].filter(Boolean).join(' · ')));
   if (f.raw && f.raw !== f.error) body.append(rawBox(f.raw));
   const open = el('a', 'knopf', 'Link öffnen'); open.href = f.url; open.target = '_blank'; open.rel = 'noopener noreferrer';
-  actions.append(btn('Nochmal', () => retryFailed({ id: f.id }), 'blau'), open, cross('Eintrag entfernen', () => api('/api/failed/delete', { id: f.id }).then(refresh).catch(oops)));
+  if (f.login) actions.append(loginBtn(f.login));
+  actions.append(btn('Nochmal', () => retryFailed({ id: f.id }), f.login ? '' : 'blau'), open, cross('Eintrag entfernen', () => api('/api/failed/delete', { id: f.id }).then(refresh).catch(oops)));
   body.append(actions); card.append(body);
   return card;
 }
 function retryFailed(what) { return api('/api/failed/retry', what).then(() => { show('jobs'); refresh(); }).catch(oops); }
+
+// ---------- Anmelden
+let site = null, browserOk = false, polling = null, picture64 = null;
+function loginBtn(l) { return btn(l.have ? 'Neu anmelden' : 'Anmelden', () => openLogin(l.site, l.label), 'haupt'); }
+async function loadLogins() {
+  try {
+    const { sites, browser } = await api('/api/logins');
+    browserOk = browser;
+    $('logins').replaceChildren(...sites.map(s => {
+      const card = el('article', 'karte seite'), head = el('div'), text = el('div'), actions = el('div', 'knoepfe');
+      text.append(el('h2', '', s.label), el('p', 'neben', s.have ? ['Angemeldet seit ' + fmtDate(s.saved).split(',')[0], s.device].filter(Boolean).join(' · ') : 'Nicht angemeldet'));
+      head.append(el('span', 'kuerzel', s.label.slice(0, 2)), text);
+      const late = s.expires && s.expires * 1000 < Date.now();
+      const state = s.have ? (s.rejected || late ? ['rot', 'Gilt nicht mehr oder reicht nicht, bitte neu anmelden'] : ['ok', 'Bereit'])
+        : s.waiting ? ['gelb', s.waiting === 1 ? '1 Link wartet darauf' : s.waiting + ' Links warten darauf'] : ['', 'Wird gerade nicht gebraucht'];
+      const p = el('p', 'stand ' + state[0]); p.append(el('span', '', state[1]));
+      actions.append(btn(s.have ? 'Neu anmelden' : 'Anmelden', () => openLogin(s.site, s.label), s.waiting && !s.have ? 'haupt' : 'blau'));
+      if (s.have) actions.append(btn('Löschen', () => { if (confirm(`Anmeldung bei ${s.label} von GrabKeep löschen? Dein Konto bleibt bestehen.`)) api('/api/logins/delete', { site: s.site }).then(refresh).catch(oops); }));
+      card.append(head, p, actions);
+      return card;
+    }));
+  } catch (e) { oops(e); }
+}
+async function openLogin(key, label) {
+  try { browserOk = (await api('/api/logins')).browser; } catch (e) { return oops(e); }
+  site = { key, label };
+  $('a-titel').textContent = 'Bei ' + label + ' anmelden';
+  $('d-seite').textContent = label;
+  $('anmelden').showModal();
+  loginWay(browserOk);
+}
+function loginWay(browser) {
+  $('a-browser').hidden = !browser; $('a-datei').hidden = browser;
+  $('anmelden').classList.toggle('schmal', !browser);
+  $('a-wechsel').hidden = !browserOk;
+  $('a-wechsel').textContent = browser ? 'Lieber mit Cookie-Datei' : 'Lieber im Browser';
+  $('b-fehler').textContent = $('d-fehler').textContent = '';
+  if (browser) startBrowser(); else stopBrowser();
+}
+function stopBrowser() {
+  if (polling) { clearTimeout(polling.timer); polling = null; api('/api/browser/stop', {}).catch(() => {}); }
+  $('b-img').hidden = true; $('b-img').removeAttribute('src');
+  if (picture64) { URL.revokeObjectURL(picture64); picture64 = null; }
+  $('b-eingabe').value = '';
+}
+async function startBrowser() {
+  const phone = innerWidth <= 620;
+  const width = phone ? Math.max(340, Math.min(440, innerWidth - 56)) : 900;
+  const height = Math.round(Math.max(420, Math.min(720, innerHeight * .88 - 300)));
+  const me = polling = { timer: null, width, height, seq: -1 };
+  $('b-bild').style.cssText = `width:${width}px;max-width:100%;aspect-ratio:${width}/${height}`;
+  $('b-warten').hidden = false; $('b-warten').textContent = 'Browser wird gestartet …';
+  $('b-text').textContent = site.key === 'tiktok' ? (phone ? 'Am einfachsten am PC: Dort zeigt GrabKeep einen QR-Code, den du mit diesem Handy scannst. Hier geht es über „Zurück“ mit Nutzername und Passwort.' : 'Cookie-Hinweis wegklicken, dann den QR-Code mit dem Handy scannen und dort bestätigen. Achte darauf, dass in der TikTok-App das Zweitkonto aktiv ist.')
+    : 'Das ist die echte Seite, sie läuft auf deinem GrabKeep-Server. Feld antippen, unten schreiben, „Eintippen“. Am PC kannst du auch direkt lostippen.';
+  try { await api('/api/browser/start', { site: site.key, width, height, touch: phone }); } catch (e) { if (polling === me) { polling = null; $('b-warten').textContent = e.message; } return; }
+  const step = async () => {
+    if (polling !== me) return;
+    try {
+      const s = await api('/api/browser');
+      if (polling !== me) return;
+      me.width = s.width; me.height = s.height;
+      $('b-fehler').textContent = s.error || '';
+      if (s.status === 'done') { polling = null; $('anmelden').close(); say(`Bei ${s.label} angemeldet. Wartende Links laufen neu.`, true); show('jobs'); refresh(); return; }
+      if (s.status === 'error' || s.status === 'closed') { polling = null; $('b-img').hidden = true; $('b-warten').hidden = false; $('b-warten').textContent = 'Browser geschlossen'; return; }
+      if (s.seq !== me.seq && s.seq) {
+        const res = await fetch('/api/browser/frame');
+        if (res.status === 200 && polling === me) {
+          const next = URL.createObjectURL(await res.blob());
+          $('b-img').src = next; $('b-img').hidden = false; $('b-warten').hidden = true; me.seq = s.seq;
+          if (picture64) URL.revokeObjectURL(picture64); picture64 = next;
+        }
+      }
+    } catch (e) { $('b-fehler').textContent = e.message; }
+    if (polling === me) me.timer = setTimeout(step, 350);
+  };
+  step();
+}
+const press = event => { if (polling) api('/api/browser/input', event).catch(e => $('b-fehler').textContent = e.message); };
+let track = null;
+const spot = e => { const r = $('b-bild').getBoundingClientRect(); return [(e.clientX - r.left) / r.width * polling.width, (e.clientY - r.top) / r.height * polling.height]; };
+$('b-bild').onpointerdown = e => { if (!polling) return; track = [spot(e)]; $('b-bild').setPointerCapture(e.pointerId); };
+$('b-bild').onpointermove = e => { if (track && polling && track.length < 200) track.push(spot(e)); };
+$('b-bild').onpointercancel = () => { track = null; };
+$('b-bild').onpointerup = e => {
+  if (!track || !polling) return;
+  const [x, y] = track[0], [a, b] = spot(e), dx = a - x, dy = b - y;
+  // Kurz = Klick, am Handy senkrecht = scrollen, sonst ziehen (Schieberätsel).
+  if (Math.hypot(dx, dy) < 8) press({ type: 'click', x, y });
+  else if (e.pointerType === 'touch' && Math.abs(dy) > Math.abs(dx)) press({ type: 'scroll', dy: -dy * 1.6 });
+  else press({ type: 'drag', points: [...track, [a, b]] });
+  track = null;
+};
+let wheel = 0, wheelTimer = null;
+$('b-bild').addEventListener('wheel', e => {
+  e.preventDefault(); wheel += e.deltaY;
+  if (!wheelTimer) wheelTimer = setTimeout(() => { press({ type: 'scroll', dy: wheel }); wheel = 0; wheelTimer = null; }, 120);
+}, { passive: false });
+$('b-bild').onkeydown = e => {
+  if (e.ctrlKey || e.metaKey || e.key === 'Escape' || (e.key === 'Tab' && e.shiftKey)) return;
+  if (e.key.length === 1) press({ type: 'text', text: e.key });
+  else if (['Enter', 'Backspace', 'Tab', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) press({ type: 'key', key: e.key });
+  else return;
+  e.preventDefault();
+};
+$('b-bild').addEventListener('paste', e => { const text = e.clipboardData.getData('text'); if (text) press({ type: 'text', text }); });
+$('b-form').onsubmit = e => { e.preventDefault(); const text = $('b-eingabe').value; $('b-eingabe').value = ''; if (text) press({ type: 'text', text }); };
+document.querySelectorAll('[data-taste]').forEach(b => b.onclick = () => press({ type: 'key', key: b.dataset.taste }));
+$('b-zurueck').onclick = () => press({ type: 'back' });
+$('b-fertig').onclick = () => press({ type: 'finish' });
+$('a-wechsel').onclick = () => loginWay($('a-browser').hidden);
+$('a-zu').onclick = () => $('anmelden').close();
+$('anmelden').addEventListener('close', () => { stopBrowser(); document.body.append($('message')); });
+$('d-waehlen').onclick = () => $('d-datei').click();
+$('d-datei').onchange = async () => {
+  const file = $('d-datei').files[0]; if (!file) return;
+  $('d-fehler').textContent = '';
+  try {
+    await api('/api/logins/save', { site: site.key, text: await file.text() });
+    $('anmelden').close(); say(`Bei ${site.label} angemeldet. Wartende Links laufen neu.`, true); show('jobs'); refresh();
+  } catch (e) { $('d-fehler').textContent = e.message; }
+  $('d-datei').value = '';
+};
 
 // ---------- Verlauf
 async function loadHistory() {
@@ -604,7 +781,8 @@ async function refresh() {
     $('devbox').hidden = local;
     if (document.activeElement !== $('devname3') && !$('einstellungen').open) $('devname3').value = s.device || '';
     if (s.history_rev !== histRev) { histRev = s.history_rev; if (tab === 'history') loadHistory(); }
-    if (s.failed_rev !== failRev) { failRev = s.failed_rev; if (tab === 'failed') loadFailed(); }
+    if (s.failed_rev !== failRev) { failRev = s.failed_rev; if (tab === 'failed') loadFailed(); if (tab === 'logins') loadLogins(); }
+    if (s.login_rev !== loginRev) { loginRev = s.login_rev; if (tab === 'logins') loadLogins(); if (tab === 'failed') loadFailed(); }
     $('failcount').hidden = !s.failed_count; $('failcount').textContent = s.failed_count;
     document.querySelectorAll('.local').forEach(e => e.hidden = !local);
     if (!presetsBuilt) buildPresets(s.presets);
@@ -618,7 +796,7 @@ async function refresh() {
     renderJobs(s.jobs);
     if (s.setup || s.jobs.some(j => j.status === 'queued' || j.status === 'running')) delay = 800;
   } catch (e) {
-    if (e.status === 401) { $('einstellungen').close(); $('app').hidden = true; $('login').hidden = false; return; }
+    if (e.status === 401) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $('app').hidden = true; $('login').hidden = false; return; }
     if (e.status === 403) { document.body.replaceChildren(empty('Kein Zugriff', 'Der Zugriff aus dem Netzwerk ist ausgeschaltet. Er lässt sich am PC in den Einstellungen von GrabKeep unter „iPhone und andere Geräte“ einschalten.')); return; }
     if (!e.status) { offline = true; say('GrabKeep ist nicht erreichbar. Läuft das Programm noch?', false, true); } else oops(e);
     if ($('login').hidden) $('app').hidden = false;
