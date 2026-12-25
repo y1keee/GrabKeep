@@ -21,6 +21,7 @@ Python wird nicht gebraucht. Beim ersten Start lädt GrabKeep ffmpeg und (falls 
 - Playlists und Kanäle: GrabKeep fragt nach, bevor es alles lädt
 - Fertige Dateien abspielen oder im Ordner anzeigen, Verlauf der letzten Downloads
 - „Nicht geklappt“ sammelt gescheiterte Links zum späteren Nachholen
+- Anmelden bei TikTok, Instagram und Co. für Videos, die nur angemeldet zu sehen sind
 - Helles und dunkles Design
 - Zielordner frei wählbar (Standard: `Downloads\GrabKeep`)
 
@@ -82,6 +83,15 @@ Scheitert ein Download, bleibt der Link im Reiter „Nicht geklappt“ stehen, a
 - **Bot-Schutz:** Manche Seiten halten GrabKeep zeitweise für einen Bot. Das Video ist dann oft normal öffentlich und lässt sich später laden.
 - Höchstens 500 Links; ältere fallen von selbst heraus.
 
+## Anmelden
+
+Manche Videos zeigt eine Seite nur angemeldet, etwa altersbeschränkte. An solchen Links steht unter „Nicht geklappt“ der Knopf „Anmelden“, alle Seiten zusammen stehen im Reiter „Anmelden“. Danach lädt GrabKeep die wartenden Links von selbst noch einmal.
+
+- **Im Browser auf dem Server:** GrabKeep öffnet die Anmeldeseite in einem eigenen Chromium und zeigt sie in der Oberfläche. Bei TikTok reicht es, den QR-Code zu scannen. `install.sh` richtet den Browser ein (rund 500 MB; ohne: `GRABKEEP_BROWSER=0` voranstellen). Wer GrabKeep vor 1.6 installiert hat, führt `install.sh` dafür einmal erneut aus.
+- **Mit Cookie-Datei:** funktioniert überall, auch mit `GrabKeep.exe`. Am PC anmelden, Cookies mit einer Browser-Erweiterung exportieren, Datei auswählen.
+
+Die Anmeldung geht nur dann an die Seite, wenn es ohne sie nicht klappt. Nimm trotzdem ein **Zweitkonto**: Seiten können Konten sperren, die automatisch laden. Gespeichert werden nur Cookies der jeweiligen Seite, in `logins` im Datenordner und nur für den Benutzer von GrabKeep lesbar. Sie sind so viel wert wie ein Passwort. Alle Geräte, die an GrabKeep angemeldet sind, laden mit derselben Anmeldung. Ohne https gehen Eingaben im Anmelde-Browser unverschlüsselt durchs eigene WLAN.
+
 ## Sicherheit
 
 - Ohne eingeschalteten Netzwerkzugriff ist GrabKeep nur vom eigenen PC aus erreichbar.
@@ -91,7 +101,7 @@ Scheitert ein Download, bleibt der Link im Reiter „Nicht geklappt“ stehen, a
 ## Grenzen
 
 - Kopiergeschützte Dienste (Netflix, Disney+, Spotify, Prime Video) werden nicht unterstützt.
-- Private oder nur nach Anmeldung sichtbare Inhalte lassen sich nicht laden.
+- Nur angemeldet sichtbare Videos brauchen eine hinterlegte Anmeldung. Was das Konto selbst nicht sehen darf, lässt sich nicht laden.
 
 ## Aus dem Quellcode starten
 

@@ -29,7 +29,7 @@ import webbrowser
 import zipfile
 from pathlib import Path
 
-APP_VERSION = "1.5.0"
+APP_VERSION = "1.6.0"
 FROZEN = getattr(sys, "frozen", False)
 APP_DIR = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
 RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
@@ -104,6 +104,9 @@ from werkzeug.security import check_password_hash, generate_password_hash  # noq
 from werkzeug.serving import make_server  # noqa: E402
 from yt_dlp.utils import DownloadCancelled  # noqa: E402
 
+import loginbrowser  # noqa: E402
+import logins  # noqa: E402
+
 PORT = int(os.environ.get("GRABKEEP_PORT") or 8765)
 KEEP_HOURS = float(os.environ.get("GRABKEEP_KEEP_HOURS") or 24)   # nur Server-Modus, 0 = nie löschen
 LOCAL_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
@@ -161,6 +164,9 @@ if not config.get("api_key"):
     # Schlüssel für den iPhone-Kurzbefehl (/api/grab)
     config["api_key"] = secrets.token_urlsafe(18)
     save_json(CONFIG_FILE, config)
+
+
+store = logins.Store(DATA_DIR / "logins")
 
 
 def save_config():
@@ -339,7 +345,16 @@ NO_NAME = "Unbenannt"
 def public(job):
     out = {k: v for k, v in job.items() if not k.startswith("_")}
     out["names"] = [os.path.basename(f) for f in job.get("files") or []]
+    out["login"] = login_hint(job) if job["status"] in ("error", "done") else None
     return out
+
+
+def login_hint(entry):
+    """Für den Knopf „Anmelden“ an gescheiterten Links."""
+    key = logins.site_key(entry["url"]) if logins.needs_login(entry.get("raw")) else None
+    if not key:
+        return None
+    return {"site": key, "label": logins.site_info(key)["label"], "have": store.has(key)}
 
 
 def persist():
@@ -546,7 +561,29 @@ def collect_files(info):
 
 
 def run_job(job):
+    """Erst ohne Anmeldung, das schont das Konto. Nur wenn die Seite eine
+    verlangt und eine hinterlegt ist, noch einmal mit ihr."""
+    key = logins.site_key(job["url"])
+    if attempt(job, key if key and store.has(key) else None, False):
+        job.update(detail="Neuer Versuch mit deiner Anmeldung …", percent=0, failed=0, raw="")
+        attempt(job, key, True)
+
+
+def attempt(job, login, use_login):
+    """Ein Anlauf. True heißt: Mit der hinterlegten Anmeldung könnte es klappen."""
     log = JobLogger()
+    jar, stamp = store.open(login) if use_login else (None, None)
+
+    def try_login(message):
+        return bool(login and not use_login and logins.needs_login(message))
+
+    def fail(message):
+        job.update(error=friendly_error(message), raw=raw_error(message)[:1000])
+        if jar and logins.needs_login(message):
+            label = logins.site_info(login)["label"]
+            job["error"] = f"Deine Anmeldung bei {label} gilt nicht mehr oder reicht für dieses Video nicht."
+            store.report(login, stamp, False)
+        job["status"] = "error"
 
     def check_cancel():
         if job.get("_cancel"):
@@ -613,6 +650,8 @@ def run_job(job):
             opts["ffmpeg_location"] = FFMPEG
         if JS_RUNTIMES:
             opts["js_runtimes"] = JS_RUNTIMES
+        if jar:
+            opts["cookiefile"] = jar
         os.makedirs(config["folder"], exist_ok=True)
         if is_dup():
             return
@@ -645,6 +684,10 @@ def run_job(job):
                         return
             job["detail"] = "" if not job["playlist"] else "Playlist wird gelesen …"
             result = ydl.process_ie_result(info, download=True) if info else None
+            if jar and result and not log.errors:
+                store.report(login, stamp, True, ydl.cookiejar)
+        if any(try_login(m) for m in log.errors):
+            return True
         job["files"] = collect_files(result)
         job["failed"] = len(log.errors) if job["playlist"] else 0
         if job["failed"]:
@@ -658,23 +701,23 @@ def run_job(job):
                 job["title"] = result.get("title") or job["title"]
                 job["thumbnail"] = result.get("thumbnail") or job["thumbnail"]
         else:
-            job["status"] = "error"
-            message = log.errors[-1] if log.errors else "Es wurde nichts heruntergeladen."
-            job.update(error=friendly_error(message), raw=raw_error(message)[:1000])
+            fail(log.errors[-1] if log.errors else "Es wurde nichts heruntergeladen.")
     except DownloadCancelled:
         job["status"] = "canceled"
     except Exception as exc:  # yt-dlp meldet fast alles als DownloadError
         if job.get("_cancel"):
             job["status"] = "canceled"
         else:
-            job["status"] = "error"
             message = log.errors[-1] if log.errors else exc
-            job.update(error=friendly_error(message), raw=raw_error(message)[:1000])
+            if try_login(message):
+                return True
+            fail(message)
             print(f"Fehler bei {job['url']}: {job['raw']}")
     finally:
         job["speed"] = job["eta"] = None
         if job["status"] != "confirm":
             job["detail"] = ""
+    return False
 
 
 def worker():
@@ -928,6 +971,7 @@ def state():
         history_rev=hist["rev"],
         failed_rev=fail["rev"],
         failed_count=len(failed),
+        login_rev=store.rev,
     )
     if g.local:
         out.update(folder=config["folder"], lan=config["lan"], has_pw=bool(config["pw"]),
@@ -1007,6 +1051,9 @@ def grab():
                    if job["status"] == "confirm" else job.get("error") or "Download fehlgeschlagen.")
         if job["status"] == "confirm":
             add_failed(job, "Der Link ist eine Playlist. Der Kurzbefehl kann nur einzelne Videos.")
+        hint = login_hint(job)
+        if hint and not hint["have"]:
+            message += f" In GrabKeep unter „Nicht geklappt“ bei {hint['label']} anmelden."
         drop_job(job)
         return jsonify(error=message), 422
     path = files[0]
@@ -1052,7 +1099,7 @@ def delete_history():
 @app.get("/api/failed")
 def get_failed():
     with lock:
-        items = [{k: v for k, v in e.items() if k != "keys"} for e in failed]
+        items = [dict({k: v for k, v in e.items() if k != "keys"}, login=login_hint(e)) for e in failed]
     return jsonify(items=items, max=MAX_FAILED)
 
 
@@ -1063,6 +1110,14 @@ def retry_failed():
         picked = [e for e in failed if data.get("all") or e["id"] == data.get("id")]
         if not picked:
             return jsonify(error="Den Eintrag gibt es nicht mehr."), 404
+        started = retry_entries(picked, current_device())
+    if not started:
+        return jsonify(error="Der Link wird gerade schon geladen."), 409
+    return jsonify(started=started)
+
+
+def retry_entries(picked, device):
+    with lock:
         busy = {url_key(jobs[i]["url"]) for i in order if jobs[i]["status"] in ACTIVE}
         started = 0
         for e in reversed(picked):   # neueste landen oben in der Liste
@@ -1074,12 +1129,113 @@ def retry_failed():
             for i in [i for i in order if jobs[i]["status"] in ("error", "canceled") and url_key(jobs[i]["url"]) == key]:
                 forget(i)
             preset = e.get("preset") if e.get("preset") in PRESETS else "1080"
-            job = new_job(e["url"], preset, e.get("playlist"), current_device(), force=True)
+            job = new_job(e["url"], preset, e.get("playlist"), device, force=True)
             job["title"] = e.get("title") or e["url"]
             started += 1
-    if not started:
-        return jsonify(error="Der Link wird gerade schon geladen."), 409
-    return jsonify(started=started)
+    return started
+
+
+# ---------------------------------------------------------------- Anmeldungen
+
+def login_saver(device):
+    def save(key, cookies):
+        store.save(key, cookies, device)
+        # Was nur an der Anmeldung lag, gleich noch einmal holen.
+        with lock:
+            waiting = [e for e in failed if (login_hint(e) or {}).get("site") == key]
+            retry_entries(waiting, device)
+    return save
+
+
+def login_site():
+    key = (request.get_json(silent=True) or {}).get("site")
+    if not logins.valid_site(key):
+        abort(400)
+    return key
+
+
+@app.get("/api/logins")
+def get_logins():
+    with lock:
+        waiting = [h["site"] for h in map(login_hint, failed) if h]
+    keys = list(dict.fromkeys([*logins.SITES, *store.index, *waiting]))
+    sites = []
+    for key in keys:
+        entry = store.index.get(key) or {}
+        info = logins.site_info(key)
+        sites.append({"site": key, "label": info["label"], "url": info["url"], "have": bool(entry),
+                      "saved": entry.get("saved"), "device": entry.get("device"), "expires": entry.get("expires"),
+                      "rejected": bool(entry.get("rejected")), "waiting": waiting.count(key)})
+    return jsonify(sites=sites, browser=loginbrowser.available())
+
+
+@app.post("/api/logins/save")
+def save_login():
+    key = login_site()
+    text = str((request.get_json(silent=True) or {}).get("text") or "")
+    if len(text) > 2_000_000:
+        return jsonify(error="Die Datei ist zu groß."), 400
+    try:
+        login_saver(current_device())(key, logins.parse(text))
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    return jsonify(ok=True)
+
+
+@app.post("/api/logins/delete")
+def delete_login():
+    store.delete(login_site())
+    return jsonify(ok=True)
+
+
+@app.post("/api/browser/start")
+def browser_start():
+    key = login_site()
+    data = request.get_json(silent=True) or {}
+    if not loginbrowser.available():
+        return jsonify(error="Auf diesem Gerät ist der Anmelde-Browser nicht eingerichtet."), 400
+    try:
+        size = int(data.get("width") or 900), int(data.get("height") or 700)
+    except (TypeError, ValueError):
+        abort(400)
+    return jsonify(loginbrowser.start(key, *size, data.get("touch"), login_saver(current_device())).public())
+
+
+def browser_session():
+    session = loginbrowser.current()
+    if not session:
+        abort(404)
+    session.seen = time.time()
+    return session
+
+
+@app.get("/api/browser")
+def browser_state():
+    return jsonify(browser_session().public())
+
+
+@app.get("/api/browser/frame")
+def browser_frame():
+    frame = browser_session().frame
+    res = make_response(frame, 200 if frame else 204)
+    res.headers["Content-Type"] = "image/jpeg"
+    res.headers["Cache-Control"] = "no-store"
+    return res
+
+
+@app.post("/api/browser/input")
+def browser_input():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        abort(400)
+    browser_session().send(data)
+    return jsonify(ok=True)
+
+
+@app.post("/api/browser/stop")
+def browser_stop():
+    loginbrowser.stop()
+    return jsonify(ok=True)
 
 
 @app.post("/api/failed/delete")
